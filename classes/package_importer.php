@@ -53,11 +53,22 @@ class package_importer {
         $playlistfound = false;
         $segmentcount  = 0;
         $thumbnailfound = false;
+        $totaluncompressed = 0;
+        $maxentrybytes = 100 * 1024 * 1024; // 100 MB per entry.
+        $maxtotalbytes = 2147483648; // 2 GB total.
 
         // 1. Pre-scan ZIP entries for integrity & security rules.
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             $filename = basename($stat['name']);
+
+            // ZIP bomb protection.
+            $entrysize = (int)($stat['size'] ?? 0);
+            $totaluncompressed += $entrysize;
+            if ($entrysize > $maxentrybytes || $totaluncompressed > $maxtotalbytes) {
+                $zip->close();
+                throw new moodle_exception('err_packagetoolarge', 'local_securevideolibrary');
+            }
 
             // STRICT SECURITY RULE: Raw key files must never be bundled into the package.
             if ($filename === 'enc.key' || $filename === 'keyinfo.txt') {
@@ -73,6 +84,15 @@ class package_importer {
                 $segmentcount++;
             } else if ($filename === 'thumbnail.jpg') {
                 $thumbnailfound = true;
+            }
+
+            // Validate .m3u8 files do not reference external http(s) URIs.
+            if (preg_match('/\.m3u8$/i', $filename)) {
+                $m3u8content = $zip->getFromIndex($i);
+                if ($m3u8content !== false && preg_match('/^[^#].*https?:\/\//im', $m3u8content)) {
+                    $zip->close();
+                    throw new moodle_exception('err_invalidpackage', 'local_securevideolibrary');
+                }
             }
         }
 
@@ -115,7 +135,9 @@ class package_importer {
             throw new moodle_exception('err_invalidcredentials', 'local_securevideolibrary');
         }
 
-        $title = !empty($overrides['title']) ? trim($overrides['title']) : ($manifest->title ?? 'Imported Video');
+        $title = !empty($overrides['title'])
+            ? trim($overrides['title'])
+            : ($manifest->title ?? get_string('importedvideo', 'local_securevideolibrary'));
         $description = $overrides['description'] ?? ($manifest->description ?? null);
         $uploaderid = !empty($overrides['uploaderid']) ? (int)$overrides['uploaderid'] : (int)$USER->id;
         $courseid = !empty($overrides['courseid']) ? (int)$overrides['courseid'] : 0;
@@ -161,11 +183,16 @@ class package_importer {
             $entryname = $zip->getNameIndex($i);
             $filename = basename($entryname);
 
-            // Extract only authorized streaming files. Never extract manifest or keys.
+            // Extract only authorized streaming files via stream copy. Never extract manifest or keys.
             if (preg_match('/^[a-zA-Z0-9_\-]+\.(m3u8|ts|jpg|png)$/', $filename)) {
-                $content = $zip->getFromIndex($i);
-                if ($content !== false) {
-                    file_put_contents($targetdir . '/' . $filename, $content);
+                $stream = $zip->getStream($entryname);
+                if ($stream !== false) {
+                    $outfp = fopen($targetdir . '/' . $filename, 'wb');
+                    if ($outfp !== false) {
+                        stream_copy_to_stream($stream, $outfp);
+                        fclose($outfp);
+                    }
+                    fclose($stream);
                 }
             }
         }

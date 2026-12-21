@@ -42,10 +42,7 @@ class storage {
      * @return string Absolute filesystem path.
      */
     public static function get_temp_dir(): string {
-        global $CFG;
-        $dir = $CFG->dataroot . '/securevideo_temp';
-        check_dir_exists($dir, true, true);
-        return $dir;
+        return make_temp_directory('local_securevideolibrary');
     }
 
     /**
@@ -84,7 +81,7 @@ class storage {
      */
     public static function get_file_path(int $mediaid, string $filename): ?string {
         // Enforce strict whitelist of allowed filenames and extensions.
-        if (!preg_match('/^[a-zA-Z0-9_\-]+\.(m3u8|ts|jpg|png)$/', $filename)) {
+        if (!preg_match('/^[a-zA-Z0-9_\-]+\.(m3u8|ts|jpg|png|vtt)$/', $filename)) {
             return null;
         }
 

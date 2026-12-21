@@ -62,8 +62,8 @@ if (!$media || $media->status !== LOCAL_SECUREVIDEOLIBRARY_STATUS_READY) {
     die('Media not found or not ready.');
 }
 
-// Enforce access permission (verified mstoken already cryptographically binds userid, mediaid, and cmid).
-if (empty($mstoken) && !local_securevideolibrary_can_access_media($media, $userid, $cmid)) {
+// Enforce access permission regardless of cookie or mobile stream token mode.
+if (!local_securevideolibrary_can_access_media($media, $userid, $cmid)) {
     header('HTTP/1.1 403 Forbidden');
     die('Forbidden: You do not have permission to access the decryption key for this video.');
 }

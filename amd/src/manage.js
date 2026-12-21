@@ -20,7 +20,7 @@
  * @copyright  2025 Mohammad Nabil <mohammad@smartlearn.education>
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define(['core/notification', 'core/str'], function(Notification, Str) {
+define(['core/ajax', 'core/notification', 'core/str'], function(Ajax, Notification, Str) {
     'use strict';
 
     let hlsInstance = null;
@@ -60,14 +60,11 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
      * @param {string} playlistUrl Playlist M3U8 URL.
      */
     function openPreview(title, playlistUrl) {
-        console.log('[SecureVideo] openPreview called:', {title: title, playlistUrl: playlistUrl});
-
         const modalEl = document.getElementById('videoPreviewModal');
         const modalTitle = document.getElementById('videoPreviewModalLabel');
         const videoEl = document.getElementById('previewPlayerElement');
 
-        if (!modalEl || !videoEl) {
-            console.error('[SecureVideo] videoPreviewModal or previewPlayerElement not found in DOM.');
+        if (!modalEl || !videoEl || !playlistUrl) {
             return;
         }
 
@@ -75,14 +72,8 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
             modalTitle.textContent = title;
         }
 
-        if (!playlistUrl) {
-            console.error('[SecureVideo] Empty playlist URL supplied to openPreview.');
-            return;
-        }
-
         // Prevent duplicate re-initialization if already active for this URL.
         if (currentPlaylistUrl === playlistUrl && hlsInstance) {
-            console.log('[SecureVideo] Video already active for URL:', playlistUrl);
             return;
         }
         currentPlaylistUrl = playlistUrl;
@@ -97,8 +88,6 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
         videoEl.load();
 
         loadHls().then(function(Hls) {
-            console.log('[SecureVideo] Initializing player with Hls support:', Hls.isSupported());
-
             if (Hls.isSupported()) {
                 hlsInstance = new Hls({
                     debug: false,
@@ -126,27 +115,22 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
                 hlsInstance.loadSource(playlistUrl);
                 hlsInstance.attachMedia(videoEl);
 
-                hlsInstance.on(Hls.Events.MANIFEST_PARSED, function(event, data) {
-                    console.log('[SecureVideo] HLS Manifest parsed. Quality levels:', data.levels.length);
-                    videoEl.play().catch(function(err) {
-                        console.warn('[SecureVideo] Browser autoplay prevented, waiting for user click:', err);
+                hlsInstance.on(Hls.Events.MANIFEST_PARSED, function() {
+                    videoEl.play().catch(function() {
+                        // Browser autoplay may be blocked until user clicks play.
                     });
                 });
 
                 hlsInstance.on(Hls.Events.ERROR, function(event, data) {
-                    console.error('[SecureVideo] HLS Error encountered:', data.type, data.details, data);
                     if (data.fatal) {
                         switch (data.type) {
                             case Hls.ErrorTypes.NETWORK_ERROR:
-                                console.warn('[SecureVideo] Network error recovery attempt...');
                                 hlsInstance.startLoad();
                                 break;
                             case Hls.ErrorTypes.MEDIA_ERROR:
-                                console.warn('[SecureVideo] Media error recovery attempt...');
                                 hlsInstance.recoverMediaError();
                                 break;
                             default:
-                                console.error('[SecureVideo] Fatal unrecoverable HLS error.');
                                 hlsInstance.destroy();
                                 break;
                         }
@@ -154,16 +138,12 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
                 });
             } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
                 // Native Safari HLS.
-                console.log('[SecureVideo] Using native Safari HLS player.');
                 videoEl.src = playlistUrl;
-                videoEl.play().catch(function(err) {
-                    console.warn('[SecureVideo] Safari autoplay prevented:', err);
+                videoEl.play().catch(function() {
+                    // Safari autoplay may be blocked until user clicks play.
                 });
-            } else {
-                console.error('[SecureVideo] Neither HLS.js nor native HLS supported.');
             }
         }).catch(function(err) {
-            console.error('[SecureVideo] Failed to load HLS:', err);
             Notification.exception(err);
         });
 
@@ -193,7 +173,6 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
         }
 
         const stopPlayback = function() {
-            console.log('[SecureVideo] Stopping preview playback and destroying HLS instance.');
             currentPlaylistUrl = null;
             videoEl.pause();
             if (hlsInstance) {
@@ -287,7 +266,7 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
     }
 
     /**
-     * Setup polling to refresh page when videos finish background transcoding.
+     * Setup lightweight AJAX polling to refresh only when processing videos finish.
      *
      * @param {boolean} hasProcessing Whether any media items are queued or transcoding.
      */
@@ -297,7 +276,49 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
         }
 
         pollInterval = setInterval(function() {
-            window.location.reload();
+            // Do not interrupt user if upload/import collapse form or preview modal is open.
+            const openCollapse = document.querySelector('#uploadCollapse.show, #importCollapse.show');
+            const openModal = document.querySelector('#videoPreviewModal.show');
+            if (openCollapse || openModal) {
+                return;
+            }
+
+            const processingCards = document.querySelectorAll('[data-processing="1"][data-mediaid]');
+            if (!processingCards.length) {
+                clearInterval(pollInterval);
+                pollInterval = null;
+                return;
+            }
+
+            const requests = [];
+            processingCards.forEach(function(card) {
+                const mediaId = parseInt(card.getAttribute('data-mediaid'), 10);
+                if (mediaId > 0) {
+                    requests.push({
+                        methodname: 'local_securevideolibrary_get_video_status',
+                        args: {mediaid: mediaId}
+                    });
+                }
+            });
+
+            if (!requests.length) {
+                clearInterval(pollInterval);
+                pollInterval = null;
+                return;
+            }
+
+            Promise.all(Ajax.call(requests)).then(function(results) {
+                const finished = results.some(function(item) {
+                    return item && (item.status === 'ready' || item.status === 'failed');
+                });
+                if (finished) {
+                    clearInterval(pollInterval);
+                    pollInterval = null;
+                    window.location.reload();
+                }
+            }).catch(function() {
+                // Keep polling silently on transient network error.
+            });
         }, 6000);
     }
 
@@ -308,7 +329,6 @@ define(['core/notification', 'core/str'], function(Notification, Str) {
          * @param {boolean} hasProcessing
          */
         init: function(hasProcessing) {
-            console.log('[SecureVideo] Initialized with hasProcessing:', hasProcessing);
             setupModalCloseHandler();
             setupPreviewHandlers();
             setupDeleteHandlers();

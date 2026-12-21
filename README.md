@@ -1,17 +1,17 @@
 # Moodle Secure Video Library (`local_securevideolibrary`)
 
-Centralized, role-based video management, background HLS AES-128 transcoding queue via `ffmpeg`, direct filesystem storage in `$CFG->dataroot/securevideo/{media_id}/`, and session-locked decryption key distribution.
+Centralized, role-based video management, background HLS AES-128 transcoding queue via `ffmpeg`, direct filesystem storage in `$CFG->dataroot/securevideo/{media_id}/`, and session-locked / mobile-signed decryption key distribution.
 
-Strictly designed for **Moodle 5.x+ (PHP 8.2+, Boost / Bootstrap 5, public/ webroot layout)**.
+Designed for **Moodle 4.5+ and 5.x (PHP 8.2+, Boost / Bootstrap 5)**.
 
 ---
 
-## 🔒 Security & Transcoding Architecture
+## Security & Transcoding Architecture
 
 ```
 [Teacher / Admin]
        │
-       ▼ (Uploads MP4/MOV)
+       ▼ (Uploads MP4/MOV or imports .svideo.zip package)
 [local_securevideolibrary]
        │
        ▼ (Queues Adhoc Task: \local_securevideolibrary\task\transcode_video)
@@ -20,44 +20,39 @@ Strictly designed for **Moodle 5.x+ (PHP 8.2+, Boost / Bootstrap 5, public/ webr
        ├── Encrypts video segments (-hls_key_info_file pointing to key.php)
        ├── Outputs playlist.m3u8 + seg_0000.ts, seg_0001.ts...
        ├── Extracts video poster frame (thumbnail.jpg)
-       ├── Purges raw source video file to save 50%+ server disk space
+       ├── Purges raw source video file to reclaim server disk space
        ├── Stores encrypted segments in $CFG->dataroot/securevideo/{media_id}/
        └── Updates status in DB: STATUS_READY
 ```
 
-### Why ordinary students & downloaders cannot download:
-1. **Encrypted Ciphertext:** Intercepted `.ts` segments are raw AES-128 blocks that cannot be played in VLC or any media player.
-2. **Session-Protected Key:** HLS decryption keys are delivered strictly via `key.php?mediaid=X` after validating `require_login()` and capability checks. External scrapers and IDM receive HTTP `403 Forbidden`.
-3. **No Database Bloat:** Stored directly in `dataroot/securevideo/{id}/` without cluttering Moodle's `mdl_files` table with tens of thousands of segment records.
+### Protection Model
+1. **Encrypted Ciphertext:** Intercepted `.ts` segments are AES-128 encrypted blocks.
+2. **Session & Capability Protected Key:** HLS decryption keys are delivered via `key.php` after validating `require_login()` (or signed mobile stream tokens), single-use handshake tokens, and course/activity capabilities.
+3. **Desktop Encoder Support:** Teachers can pre-transcode and encrypt videos locally with the companion open-source Desktop Encoder (GPLv3) and import `.svideo.zip` packages directly without consuming server CPU.
+4. **Privacy API:** Implements `\core_privacy\local\metadata\provider` and `core_userlist_provider` for full GDPR export and deletion.
 
 ---
 
-## ⚙️ Requirements
-* **Moodle:** 4.5+ / 5.0+ / 5.3+
-* **PHP:** 8.2+ (with OpenSSL extension)
-* **FFmpeg:** Installed on server (default path `/usr/bin/ffmpeg`)
+## Requirements
+* **Moodle:** 4.5+ / 5.0+ / 5.1+
+* **PHP:** 8.2+ (with OpenSSL and Zip extensions)
+* **FFmpeg:** Installed on server (default path `/usr/bin/ffmpeg`) if using server-side transcoding (optional if importing pre-processed `.svideo.zip` packages).
 
 ---
 
-## 🚀 Installation & Setup
-1. Copy or symlink this folder to your Moodle directory at `public/local/securevideolibrary`.
-2. Visit **Site administration > Notifications** or run:
-   ```bash
-   php admin/cli/upgrade.php
-   ```
+## Installation & Setup
+1. Install this plugin into `local/securevideolibrary` (e.g. `public/local/securevideolibrary` in Moodle 5.1+ or `local/securevideolibrary` in Moodle 4.5).
+2. Visit **Site administration > Notifications** or run `php admin/cli/upgrade.php`.
 3. Configure the FFmpeg binary path under **Site administration > Plugins > Local plugins > Secure Video Library**.
-4. Access the library at **Site administration > Plugins > Local plugins > Manage video library** (`/local/securevideolibrary/manage.php`) or through the course secondary navigation tab.
+4. Access the library at **Site administration > Plugins > Local plugins > Manage video library** (`/local/securevideolibrary/manage.php`) or through the course secondary navigation.
 
 ---
 
-## 🧪 Testing Transcoding via Adhoc Task
-When a video is uploaded, Moodle queues an adhoc task. To immediately process queued videos via CLI:
-```bash
-php admin/cli/adhoc_task.php --execute=\\local_securevideolibrary\\task\\transcode_video
-```
+## Third-Party Libraries
+* **hls.js** v1.5.17 (Apache-2.0) — bundled locally in `amd/src/hls-lazy.js` (no external CDN requests).
 
 ---
 
-## 📜 License
+## License
 Licensed under the GNU General Public License v3 or later.
 Copyright &copy; 2025 Mohammad Nabil <mohammad@smartlearn.education>.

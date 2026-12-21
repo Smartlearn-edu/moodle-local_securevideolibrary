@@ -106,40 +106,53 @@ class transcode_video extends adhoc_task {
         $hexkey = bin2hex($rawkey);
         $hexiv = bin2hex($rawiv);
 
-        // 2. Prepare temporary key file and key info file for ffmpeg.
         $keytempfile = $mediadir . '/enc.key';
-        file_put_contents($keytempfile, $rawkey);
-
         $keyinfofile = $mediadir . '/keyinfo.txt';
-        // The key URL requested by player during playback.
-        $keyurl = (new \moodle_url('/local/securevideolibrary/key.php', ['mediaid' => $mediaid]))->out(false);
-        $keyinfocontent = "{$keyurl}\n{$keytempfile}\n{$hexiv}\n";
-        file_put_contents($keyinfofile, $keyinfocontent);
 
-        // 3. Extract duration.
-        $duration = $this->probe_duration($ffmpeg, $tempfilepath);
-
-        // 4. Run FFmpeg transcode.
         $success = false;
         $outputlog = '';
+        $duration = 0;
 
-        $compressionprofile = property_exists($media, 'compressionprofile') && !empty($media->compressionprofile)
-            ? $media->compressionprofile
-            : (get_config('local_securevideolibrary', 'compressionprofile') ?: 'balanced');
+        try {
+            // 2. Prepare temporary key file and key info file for ffmpeg.
+            file_put_contents($keytempfile, $rawkey);
 
-        if ($media->bitrateprofile === 'multi') {
-            [$success, $outputlog] = $this->transcode_multi(
-                $ffmpeg,
-                $tempfilepath,
-                $mediadir,
-                $keyinfofile,
-                $segmentduration,
-                $compressionprofile
-            );
+            // The key URL requested by player during playback.
+            $keyurl = (new \moodle_url('/local/securevideolibrary/key.php', ['mediaid' => $mediaid]))->out(false);
+            $keyinfocontent = "{$keyurl}\n{$keytempfile}\n{$hexiv}\n";
+            file_put_contents($keyinfofile, $keyinfocontent);
 
-            // Fallback to single if multi fails (e.g. video dimension smaller than ladder).
-            if (!$success) {
-                mtrace("Multi-bitrate transcode failed. Falling back to single-bitrate stream.");
+            // 3. Extract duration.
+            $duration = $this->probe_duration($ffmpeg, $tempfilepath);
+
+            // 4. Run FFmpeg transcode.
+            $compressionprofile = property_exists($media, 'compressionprofile') && !empty($media->compressionprofile)
+                ? $media->compressionprofile
+                : (get_config('local_securevideolibrary', 'compressionprofile') ?: 'balanced');
+
+            if ($media->bitrateprofile === 'multi') {
+                [$success, $outputlog] = $this->transcode_multi(
+                    $ffmpeg,
+                    $tempfilepath,
+                    $mediadir,
+                    $keyinfofile,
+                    $segmentduration,
+                    $compressionprofile
+                );
+
+                // Fallback to single if multi fails (e.g. video dimension smaller than ladder).
+                if (!$success) {
+                    mtrace("Multi-bitrate transcode failed. Falling back to single-bitrate stream.");
+                    [$success, $outputlog] = $this->transcode_single(
+                        $ffmpeg,
+                        $tempfilepath,
+                        $mediadir,
+                        $keyinfofile,
+                        $segmentduration,
+                        $compressionprofile
+                    );
+                }
+            } else {
                 [$success, $outputlog] = $this->transcode_single(
                     $ffmpeg,
                     $tempfilepath,
@@ -149,20 +162,11 @@ class transcode_video extends adhoc_task {
                     $compressionprofile
                 );
             }
-        } else {
-            [$success, $outputlog] = $this->transcode_single(
-                $ffmpeg,
-                $tempfilepath,
-                $mediadir,
-                $keyinfofile,
-                $segmentduration,
-                $compressionprofile
-            );
+        } finally {
+            // 5. Clean up temporary encryption key files from disk (key is stored securely in DB).
+            @unlink($keytempfile);
+            @unlink($keyinfofile);
         }
-
-        // 5. Clean up temporary encryption key files from disk (key is stored securely in DB).
-        @unlink($keytempfile);
-        @unlink($keyinfofile);
 
         if (!$success) {
             $this->mark_failed($media, 'FFmpeg transcoding error: ' . substr($outputlog, -1000));
@@ -242,7 +246,7 @@ class transcode_video extends adhoc_task {
             '%s -y -i %s -vf %s -c:v libx264 -preset fast -crf %d -maxrate %s -bufsize %s ' .
             '-c:a aac -b:a %s -ac %d ' .
             '-hls_time %d -hls_playlist_type vod -hls_key_info_file %s -hls_segment_filename %s %s 2>&1',
-            escapeshellcmd($ffmpeg),
+            escapeshellarg($ffmpeg),
             escapeshellarg($input),
             escapeshellarg($scalefilter),
             $crf,
@@ -300,7 +304,7 @@ class transcode_video extends adhoc_task {
             '-f hls -hls_time %d -hls_playlist_type vod -hls_key_info_file %s ' .
             '-hls_segment_filename %s -master_pl_name playlist.m3u8 ' .
             '-var_stream_map "v:0,a:0 v:1,a:1 v:2,a:2" %s 2>&1',
-            escapeshellcmd($ffmpeg),
+            escapeshellarg($ffmpeg),
             escapeshellarg($input),
             $segmentduration,
             escapeshellarg($keyinfo),
@@ -330,7 +334,7 @@ class transcode_video extends adhoc_task {
 
         $cmd = sprintf(
             '%s -y -ss %s -i %s -vframes 1 -q:v 2 %s 2>&1',
-            escapeshellcmd($ffmpeg),
+            escapeshellarg($ffmpeg),
             $seektime,
             escapeshellarg($input),
             escapeshellarg($thumbnailpath)
@@ -347,7 +351,7 @@ class transcode_video extends adhoc_task {
      * @return int Duration in whole seconds.
      */
     protected function probe_duration(string $ffmpeg, string $input): int {
-        $cmd = sprintf('%s -i %s 2>&1', escapeshellcmd($ffmpeg), escapeshellarg($input));
+        $cmd = sprintf('%s -i %s 2>&1', escapeshellarg($ffmpeg), escapeshellarg($input));
         exec($cmd, $output);
         $outputstr = implode("\n", $output);
 

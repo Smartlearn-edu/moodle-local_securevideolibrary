@@ -118,16 +118,23 @@ function local_securevideolibrary_can_access_media(stdClass $media, ?int $userid
 
     // Direct check if cmid is provided.
     if ($cmid > 0) {
-        $modcontext = context_module::instance($cmid, IGNORE_MISSING);
-        if ($modcontext) {
-            $cm = get_coursemodule_from_id('', $cmid, 0, false, IGNORE_MISSING);
-            if ($cm) {
-                $modname = $DB->get_field('modules', 'name', ['id' => $cm->module]);
-                if ($modname && in_array($modname, ['smartvideo', 'securevideo', 'securevideoplayer'])) {
-                    $cap = "mod/{$modname}:view";
-                    if (get_capability_info($cap) && has_capability($cap, $modcontext, $userid)) {
+        $cm = get_coursemodule_from_id('smartvideo', $cmid, 0, false, IGNORE_MISSING);
+        if ($cm && empty($cm->deletioninprogress)) {
+            $modcontext = context_module::instance($cm->id, IGNORE_MISSING);
+            $linkedmediaid = (int)$DB->get_field('smartvideo', 'mediaid', ['id' => $cm->instance]);
+            if (
+                $modcontext &&
+                $linkedmediaid === (int)$media->id &&
+                has_capability('mod/smartvideo:view', $modcontext, $userid)
+            ) {
+                if ((int)$USER->id === $userid) {
+                    $modinfo = get_fast_modinfo($cm->course, $userid);
+                    $cminfo = $modinfo->get_cm($cm->id);
+                    if ($cminfo->uservisible || has_capability('moodle/course:viewhiddenactivities', $modcontext, $userid)) {
                         return true;
                     }
+                } else {
+                    return true;
                 }
             }
         }
@@ -135,49 +142,24 @@ function local_securevideolibrary_can_access_media(stdClass $media, ?int $userid
 
     // Check if the user is a student/learner accessing through an active mod_smartvideo course module.
     if ($DB->get_manager()->table_exists('smartvideo')) {
-        $sql = "SELECT cm.id
+        $ctxfields = context_helper::get_preload_record_columns_sql('ctx');
+        $sql = "SELECT cm.id, {$ctxfields}
                   FROM {course_modules} cm
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {smartvideo} p ON p.id = cm.instance
-                 WHERE p.mediaid = :mediaid";
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :ctxlevel
+                 WHERE p.mediaid = :mediaid
+                   AND cm.deletioninprogress = 0";
 
-        $instances = $DB->get_records_sql($sql, ['modname' => 'smartvideo', 'mediaid' => $media->id]);
+        $instances = $DB->get_records_sql($sql, [
+            'modname'  => 'smartvideo',
+            'ctxlevel' => CONTEXT_MODULE,
+            'mediaid'  => $media->id,
+        ]);
         foreach ($instances as $inst) {
+            context_helper::preload_from_record($inst);
             $modcontext = context_module::instance($inst->id, IGNORE_MISSING);
             if ($modcontext && has_capability('mod/smartvideo:view', $modcontext, $userid)) {
-                return true;
-            }
-        }
-    }
-
-    // Check if the user is a student/learner accessing through an active mod_securevideo course module.
-    if ($DB->get_manager()->table_exists('securevideo')) {
-        $sql = "SELECT cm.id
-                  FROM {course_modules} cm
-                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                  JOIN {securevideo} p ON p.id = cm.instance
-                 WHERE p.mediaid = :mediaid";
-
-        $instances = $DB->get_records_sql($sql, ['modname' => 'securevideo', 'mediaid' => $media->id]);
-        foreach ($instances as $inst) {
-            $modcontext = context_module::instance($inst->id, IGNORE_MISSING);
-            if ($modcontext && get_capability_info('mod/securevideo:view') && has_capability('mod/securevideo:view', $modcontext, $userid)) {
-                return true;
-            }
-        }
-    }
-
-    if ($DB->get_manager()->table_exists('securevideoplayer')) {
-        $sql = "SELECT cm.id
-                  FROM {course_modules} cm
-                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                  JOIN {securevideoplayer} p ON p.id = cm.instance
-                 WHERE p.mediaid = :mediaid";
-
-        $instances = $DB->get_records_sql($sql, ['modname' => 'securevideoplayer', 'mediaid' => $media->id]);
-        foreach ($instances as $inst) {
-            $modcontext = context_module::instance($inst->id, IGNORE_MISSING);
-            if ($modcontext && get_capability_info('mod/securevideoplayer:view') && has_capability('mod/securevideoplayer:view', $modcontext, $userid)) {
                 return true;
             }
         }

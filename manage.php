@@ -54,9 +54,12 @@ $PAGE->set_heading(get_string('pluginname', 'local_securevideolibrary'));
 if ($deleteid > 0 && confirm_sesskey()) {
     $media = $DB->get_record('local_securevideolibrary_media', ['id' => $deleteid], '*', MUST_EXIST);
 
+    $mediacoursecontext = !empty($media->courseid)
+        ? context_course::instance($media->courseid, IGNORE_MISSING)
+        : null;
     $canmanage = has_capability('local/securevideolibrary:managesitewide', context_system::instance()) ||
                  ((int)$media->uploaderid === (int)$USER->id) ||
-                 (!empty($media->courseid) && has_capability('local/securevideolibrary:managecourse', context_course::instance($media->courseid)));
+                 ($mediacoursecontext && has_capability('local/securevideolibrary:managecourse', $mediacoursecontext));
 
     if (!$canmanage) {
         throw new moodle_exception('cannotaccessvideo', 'local_securevideolibrary');
@@ -168,15 +171,22 @@ if ($canupload) {
 $conditions = [];
 $params = [];
 
+$canmanagesitewide = has_capability('local/securevideolibrary:managesitewide', context_system::instance());
+
 if ($tab === 'my') {
     $conditions[] = 'm.uploaderid = :uploaderid';
     $params['uploaderid'] = $USER->id;
 } else if ($tab === 'course' && $courseid > 1) {
     $conditions[] = 'm.courseid = :courseid';
     $params['courseid'] = $courseid;
+    if (!$canmanagesitewide) {
+        $conditions[] = '(m.visibility <> :vis_priv OR m.uploaderid = :uid)';
+        $params['vis_priv'] = LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_PRIVATE;
+        $params['uid'] = $USER->id;
+    }
 } else {
     // All accessible.
-    if (!has_capability('local/securevideolibrary:managesitewide', context_system::instance())) {
+    if (!$canmanagesitewide) {
         $conditions[] = '(m.uploaderid = :uid OR m.visibility = :vis_site ' .
             ($courseid > 1 ? 'OR (m.visibility = :vis_crs AND m.courseid = :crsid)' : '') . ')';
         $params['uid'] = $USER->id;
@@ -189,10 +199,11 @@ if ($tab === 'my') {
 }
 
 if (!empty($search)) {
+    $escaped = $DB->sql_like_escape($search);
     $conditions[] = '(' . $DB->sql_like('m.title', ':search', false) . ' OR ' .
                           $DB->sql_like('m.description', ':searchdesc', false) . ')';
-    $params['search'] = '%' . $search . '%';
-    $params['searchdesc'] = '%' . $search . '%';
+    $params['search'] = '%' . $escaped . '%';
+    $params['searchdesc'] = '%' . $escaped . '%';
 }
 
 $whereclause = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
@@ -206,6 +217,26 @@ $sql = "SELECT m.* {$userfields->selects}
 
 $records = $DB->get_records_sql($sql, $params);
 
+// Preload course contexts in bulk to avoid N+1 queries in the loop below.
+$courseids = [];
+foreach ($records as $rec) {
+    if (!empty($rec->courseid)) {
+        $courseids[(int)$rec->courseid] = (int)$rec->courseid;
+    }
+}
+if (!empty($courseids)) {
+    [$cinsql, $cinparams] = $DB->get_in_or_equal($courseids, SQL_PARAMS_NAMED);
+    $cinparams['ctxlevel'] = CONTEXT_COURSE;
+    $ctxfields = context_helper::get_preload_record_columns_sql('ctx');
+    $ctxrows = $DB->get_records_sql(
+        "SELECT {$ctxfields} FROM {context} ctx WHERE ctx.contextlevel = :ctxlevel AND ctx.instanceid {$cinsql}",
+        $cinparams
+    );
+    foreach ($ctxrows as $ctxrow) {
+        context_helper::preload_from_record($ctxrow);
+    }
+}
+
 $hasprocessing = false;
 $videos = [];
 
@@ -217,9 +248,12 @@ foreach ($records as $rec) {
         $hasprocessing = true;
     }
 
-    $candelete = has_capability('local/securevideolibrary:managesitewide', context_system::instance()) ||
+    $reccoursecontext = !empty($rec->courseid)
+        ? context_course::instance($rec->courseid, IGNORE_MISSING)
+        : null;
+    $candelete = $canmanagesitewide ||
                  ((int)$rec->uploaderid === (int)$USER->id) ||
-                 (!empty($rec->courseid) && has_capability('local/securevideolibrary:managecourse', context_course::instance($rec->courseid)));
+                 ($reccoursecontext && has_capability('local/securevideolibrary:managecourse', $reccoursecontext));
 
     $mins = floor($rec->duration / 60);
     $secs = $rec->duration % 60;
@@ -291,7 +325,7 @@ $templatedata = [
     'search'           => $search,
     'hasvideos'        => !empty($videos),
     'videos'           => $videos,
-    'hasprocessing'    => $hasprocessing ? 'true' : 'false',
+    'hasprocessing'    => $hasprocessing,
     'pageurl'          => $pageurl->out(false),
     'sesskey'          => sesskey(),
 ];

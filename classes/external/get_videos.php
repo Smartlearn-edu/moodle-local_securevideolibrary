@@ -87,15 +87,22 @@ class get_videos extends external_api {
         $conditions = [];
         $sqlparams = [];
 
+        $canmanagesitewide = has_capability('local/securevideolibrary:managesitewide', context_system::instance());
+
         if ($scope === 'my') {
             $conditions[] = 'm.uploaderid = :uid';
             $sqlparams['uid'] = $USER->id;
         } else if ($scope === 'course' && $courseid > 1) {
             $conditions[] = 'm.courseid = :cid';
             $sqlparams['cid'] = $courseid;
+            if (!$canmanagesitewide) {
+                $conditions[] = '(m.visibility <> :vis_priv OR m.uploaderid = :uid)';
+                $sqlparams['vis_priv'] = 'private';
+                $sqlparams['uid'] = $USER->id;
+            }
         } else {
             // Accessible videos.
-            if (!has_capability('local/securevideolibrary:managesitewide', context_system::instance())) {
+            if (!$canmanagesitewide) {
                 $conditions[] = '(m.uploaderid = :uid OR m.visibility = :vis_site ' .
                     ($courseid > 1 ? 'OR (m.visibility = :vis_crs AND m.courseid = :cid)' : '') . ')';
                 $sqlparams['uid'] = $USER->id;
@@ -108,10 +115,11 @@ class get_videos extends external_api {
         }
 
         if (!empty($search)) {
+            $escaped = $DB->sql_like_escape($search);
             $conditions[] = '(' . $DB->sql_like('m.title', ':search', false) . ' OR ' .
                                   $DB->sql_like('m.description', ':searchdesc', false) . ')';
-            $sqlparams['search'] = '%' . $search . '%';
-            $sqlparams['searchdesc'] = '%' . $search . '%';
+            $sqlparams['search'] = '%' . $escaped . '%';
+            $sqlparams['searchdesc'] = '%' . $escaped . '%';
         }
 
         $where = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
@@ -150,7 +158,7 @@ class get_videos extends external_api {
 
             $videos[] = [
                 'id'                => (int)$rec->id,
-                'title'             => $rec->title,
+                'title'             => format_string($rec->title, true, ['context' => $context]),
                 'description'       => $rec->description ?? '',
                 'duration'          => (int)$rec->duration,
                 'durationformatted' => $durationformatted,

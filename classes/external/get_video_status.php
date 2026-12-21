@@ -50,6 +50,7 @@ class get_video_status extends external_api {
      */
     public static function execute(int $mediaid): array {
         global $DB;
+        require_once(__DIR__ . '/../../lib.php');
 
         $params = self::validate_parameters(self::execute_parameters(), [
             'mediaid' => $mediaid,

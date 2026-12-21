@@ -41,13 +41,31 @@ class token_manager {
      * @return void
      */
     public static function handle_cors_and_preflight(): void {
+        global $CFG;
+
         $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-        if (!empty($origin)) {
+        $allowedorigins = [
+            'capacitor://localhost',
+            'ionic://localhost',
+            'http://localhost',
+            'https://localhost',
+        ];
+
+        if (!empty($CFG->wwwroot)) {
+            $parsed = parse_url($CFG->wwwroot);
+            if (!empty($parsed['scheme']) && !empty($parsed['host'])) {
+                $siteorigin = $parsed['scheme'] . '://' . $parsed['host'];
+                if (!empty($parsed['port'])) {
+                    $siteorigin .= ':' . $parsed['port'];
+                }
+                $allowedorigins[] = $siteorigin;
+            }
+        }
+
+        if (!empty($origin) && in_array($origin, $allowedorigins, true)) {
             header('Access-Control-Allow-Origin: ' . $origin);
             header('Access-Control-Allow-Credentials: true');
             header('Vary: Origin');
-        } else {
-            header('Access-Control-Allow-Origin: *');
         }
         header('Access-Control-Allow-Methods: GET, HEAD, OPTIONS');
         header('Access-Control-Allow-Headers: X-Moodle-Player-Token, X-Requested-With, Content-Type, Authorization, Range');

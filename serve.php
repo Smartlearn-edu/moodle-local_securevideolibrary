@@ -151,15 +151,56 @@ if (empty($mstoken)) {
     \core\session\manager::write_close();
 }
 
-// Encrypted video segment handling (.ts).
+// Encrypted video segment handling (.ts) with HTTP Range support.
 if ($ext === 'ts') {
     $filesize = filesize($filepath);
     header('Content-Type: video/mp2t');
-    header('Content-Length: ' . $filesize);
     header('Accept-Ranges: bytes');
     header('Cache-Control: private, max-age=86400'); // Cache encrypted segments in browser memory.
 
-    // Stream the binary segment directly.
+    $rangeheader = $_SERVER['HTTP_RANGE'] ?? '';
+    if (!empty($rangeheader) && preg_match('/^bytes=(\d*)-(\d*)$/', trim($rangeheader), $matches)) {
+        $start = ($matches[1] !== '') ? (int)$matches[1] : 0;
+        $end = ($matches[2] !== '') ? (int)$matches[2] : ($filesize - 1);
+
+        if ($matches[1] === '' && $matches[2] !== '') {
+            // Suffix-byte-range-spec: bytes=-N.
+            $suffix = (int)$matches[2];
+            $start = max(0, $filesize - $suffix);
+            $end = $filesize - 1;
+        }
+
+        if ($start > $end || $start >= $filesize || $end < 0) {
+            header('HTTP/1.1 416 Range Not Satisfiable');
+            header("Content-Range: bytes */{$filesize}");
+            exit;
+        }
+
+        $end = min($end, $filesize - 1);
+        $length = $end - $start + 1;
+
+        header('HTTP/1.1 206 Partial Content');
+        header("Content-Range: bytes {$start}-{$end}/{$filesize}");
+        header('Content-Length: ' . $length);
+
+        $fp = fopen($filepath, 'rb');
+        if ($fp !== false) {
+            fseek($fp, $start);
+            $remaining = $length;
+            while ($remaining > 0 && !feof($fp)) {
+                $chunk = fread($fp, min(65536, $remaining));
+                if ($chunk === false) {
+                    break;
+                }
+                echo $chunk;
+                $remaining -= strlen($chunk);
+            }
+            fclose($fp);
+        }
+        exit;
+    }
+
+    header('Content-Length: ' . $filesize);
     readfile($filepath);
     exit;
 }

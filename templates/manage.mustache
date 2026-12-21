@@ -18,6 +18,45 @@
     @template local_securevideolibrary/manage
 
     Manage interface for the Secure Video Library.
+
+    Example context (json):
+    {
+        "courseid": 2,
+        "canupload": true,
+        "uploadformhtml": "",
+        "importformhtml": "",
+        "tab_my": true,
+        "tab_course": false,
+        "tab_all": false,
+        "hascourse": true,
+        "myurl": "https://example.com/local/securevideolibrary/manage.php?tab=my",
+        "courseurl": "https://example.com/local/securevideolibrary/manage.php?tab=course",
+        "allurl": "https://example.com/local/securevideolibrary/manage.php?tab=all",
+        "search": "",
+        "hasvideos": true,
+        "hasprocessing": false,
+        "pageurl": "https://example.com/local/securevideolibrary/manage.php",
+        "videos": [
+            {
+                "id": 1,
+                "title": "Sample Lecture",
+                "description": "Introduction",
+                "durationformatted": "05:30",
+                "filesizeformatted": "12 MB",
+                "uploaderfullname": "Jane Doe",
+                "statuslabel": "Ready",
+                "statusclass": "success",
+                "isready": true,
+                "isprocessing": false,
+                "isfailed": false,
+                "errormessage": "",
+                "thumbnailurl": "https://example.com/thumb.jpg",
+                "playlisturl": "https://example.com/playlist.m3u8",
+                "candelete": true,
+                "deleteurl": "https://example.com/delete"
+            }
+        ]
+    }
 }}
 <div class="local-securevideolibrary-manage container-fluid px-0">
 
@@ -61,7 +100,7 @@
                 {{/courseid}}
                 <div class="input-group">
                     <input type="text" name="search" class="form-control" placeholder="{{#str}}searchvideos, local_securevideolibrary{{/str}}" value="{{search}}">
-                    <button class="btn btn-outline-secondary" type="submit">
+                    <button class="btn btn-outline-secondary" type="submit" aria-label="{{#str}}search, core{{/str}}">
                         <i class="fa fa-search" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -101,7 +140,9 @@
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
         {{#videos}}
         <div class="col mb-4">
-            <div class="card h-100 shadow-sm border-0 position-relative">
+            <div class="card h-100 shadow-sm border-0 position-relative"
+                 data-mediaid="{{id}}"
+                 data-processing="{{#isprocessing}}1{{/isprocessing}}{{^isprocessing}}0{{/isprocessing}}">
                 {{! Thumbnail or State Placeholder }}
                 <div class="ratio ratio-16x9 bg-dark text-white rounded-top overflow-hidden d-flex align-items-center justify-content-center position-relative">
                     {{#thumbnailurl}}
@@ -207,7 +248,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="videoPreviewModalLabel">{{#str}}preview, local_securevideolibrary{{/str}}</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" data-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" data-dismiss="modal" aria-label="{{#str}}closebuttontitle, core{{/str}}"></button>
             </div>
             <div class="modal-body p-0" style="background-color: #000;">
                 <div class="ratio ratio-16x9" style="background-color: #000;">
@@ -220,6 +261,6 @@
 
 {{#js}}
 require(['local_securevideolibrary/manage'], function(manage) {
-    manage.init({{hasprocessing}});
+    manage.init({{#hasprocessing}}true{{/hasprocessing}}{{^hasprocessing}}false{{/hasprocessing}});
 });
 {{/js}}

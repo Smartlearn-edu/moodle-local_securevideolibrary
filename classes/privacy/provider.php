@@ -100,14 +100,35 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         global $DB;
 
         $user = $contextlist->get_user();
+        $contexts = $contextlist->get_contexts();
+        if (empty($contexts)) {
+            return;
+        }
 
-        foreach ($contextlist->get_contexts() as $context) {
-            $records = $DB->get_records('local_securevideolibrary_media', [
-                'contextid'  => $context->id,
-                'uploaderid' => $user->id,
-            ]);
+        $contextids = array_map(function ($ctx) {
+            return $ctx->id;
+        }, $contexts);
 
-            foreach ($records as $record) {
+        [$insql, $params] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED);
+        $params['userid'] = $user->id;
+
+        $records = $DB->get_records_select(
+            'local_securevideolibrary_media',
+            "uploaderid = :userid AND contextid $insql",
+            $params
+        );
+
+        $bycontext = [];
+        foreach ($records as $record) {
+            $bycontext[$record->contextid][] = $record;
+        }
+
+        $pluginname = get_string('pluginname', 'local_securevideolibrary');
+        foreach ($contexts as $context) {
+            if (empty($bycontext[$context->id])) {
+                continue;
+            }
+            foreach ($bycontext[$context->id] as $record) {
                 $data = (object)[
                     'title'        => $record->title,
                     'description'  => $record->description,
@@ -119,7 +140,7 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
                 ];
 
                 writer::with_context($context)->export_data(
-                    [get_string('pluginname', 'local_securevideolibrary'), $record->id],
+                    [$pluginname, $record->id],
                     $data
                 );
             }
@@ -135,10 +156,17 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
     public static function delete_data_for_all_users_in_context(\context $context): void {
         global $DB;
 
-        $records = $DB->get_records('local_securevideolibrary_media', ['contextid' => $context->id]);
-        foreach ($records as $record) {
-            \local_securevideolibrary\storage::delete_media_files((int)$record->id);
-            $DB->delete_records('local_securevideolibrary_media', ['id' => $record->id]);
+        $mediaids = $DB->get_fieldset_select(
+            'local_securevideolibrary_media',
+            'id',
+            'contextid = :contextid',
+            ['contextid' => $context->id]
+        );
+        foreach ($mediaids as $mediaid) {
+            \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
+        }
+        if (!empty($mediaids)) {
+            $DB->delete_records('local_securevideolibrary_media', ['contextid' => $context->id]);
         }
     }
 
@@ -152,17 +180,29 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         global $DB;
 
         $user = $contextlist->get_user();
+        $contextids = $contextlist->get_contextids();
+        if (empty($contextids)) {
+            return;
+        }
 
-        foreach ($contextlist->get_contexts() as $context) {
-            $records = $DB->get_records('local_securevideolibrary_media', [
-                'contextid'  => $context->id,
-                'uploaderid' => $user->id,
-            ]);
+        [$insql, $params] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED);
+        $params['userid'] = $user->id;
 
-            foreach ($records as $record) {
-                \local_securevideolibrary\storage::delete_media_files((int)$record->id);
-                $DB->delete_records('local_securevideolibrary_media', ['id' => $record->id]);
-            }
+        $mediaids = $DB->get_fieldset_select(
+            'local_securevideolibrary_media',
+            'id',
+            "uploaderid = :userid AND contextid $insql",
+            $params
+        );
+        foreach ($mediaids as $mediaid) {
+            \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
+        }
+        if (!empty($mediaids)) {
+            $DB->delete_records_select(
+                'local_securevideolibrary_media',
+                "uploaderid = :userid AND contextid $insql",
+                $params
+            );
         }
     }
 
@@ -185,15 +225,21 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         [$insql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
         $params['contextid'] = $context->id;
 
-        $records = $DB->get_records_select(
+        $mediaids = $DB->get_fieldset_select(
             'local_securevideolibrary_media',
+            'id',
             "contextid = :contextid AND uploaderid $insql",
             $params
         );
-
-        foreach ($records as $record) {
-            \local_securevideolibrary\storage::delete_media_files((int)$record->id);
-            $DB->delete_records('local_securevideolibrary_media', ['id' => $record->id]);
+        foreach ($mediaids as $mediaid) {
+            \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
+        }
+        if (!empty($mediaids)) {
+            $DB->delete_records_select(
+                'local_securevideolibrary_media',
+                "contextid = :contextid AND uploaderid $insql",
+                $params
+            );
         }
     }
 }
