@@ -37,8 +37,10 @@ class import_package_form extends moodleform {
      * @return void
      */
     protected function definition(): void {
+        global $USER;
+
         $mform = $this->_form;
-        $courseid = $this->_customdata['courseid'] ?? 0;
+        $courseid = (int)($this->_customdata['courseid'] ?? 0);
 
         $mform->addElement('header', 'general', get_string('importpackage', 'local_securevideolibrary'));
 
@@ -56,24 +58,8 @@ class import_package_form extends moodleform {
         $mform->addElement('textarea', 'description', get_string('description', 'local_securevideolibrary'), 'rows="3" cols="50"');
         $mform->setType('description', PARAM_TEXT);
 
-        // Visibility / Sharing scope.
-        $visibilityoptions = [
-            media::VISIBILITY_PRIVATE => get_string('visibility_private', 'local_securevideolibrary'),
-        ];
-
-        if ($courseid > 1) {
-            $visibilityoptions[media::VISIBILITY_COURSE] =
-                get_string('visibility_course', 'local_securevideolibrary');
-        }
-
-        if (has_capability('local/securevideolibrary:managesitewide', \context_system::instance())) {
-            $visibilityoptions[media::VISIBILITY_SITEWIDE] =
-                get_string('visibility_sitewide', 'local_securevideolibrary');
-        }
-
-        $mform->addElement('select', 'visibility', get_string('visibility', 'local_securevideolibrary'), $visibilityoptions);
-        $mform->addHelpButton('visibility', 'visibility', 'local_securevideolibrary');
-        $mform->setDefault('visibility', $courseid > 1 ? media::VISIBILITY_COURSE : media::VISIBILITY_PRIVATE);
+        // Visibility / Sharing scope (sitewide, category + subcategories, course, private).
+        scope_fields_helper::add_scope_elements($mform, $courseid, (int)$USER->id);
 
         // Package zip filepicker.
         $filepickeroptions = [
@@ -92,6 +78,27 @@ class import_package_form extends moodleform {
         $mform->addHelpButton('packagefile', 'packagefile', 'local_securevideolibrary');
         $mform->addRule('packagefile', null, 'required', null, 'client');
 
+        // Hidden course ID.
+        $mform->addElement('hidden', 'courseid', $courseid);
+        $mform->setType('courseid', PARAM_INT);
+
         $this->add_action_buttons(true, get_string('importpackage', 'local_securevideolibrary'));
+    }
+
+    /**
+     * Validate form data.
+     *
+     * @param array $data Submitted form data.
+     * @param array $files Submitted files.
+     * @return array
+     */
+    public function validation($data, $files): array {
+        global $USER;
+
+        $errors = parent::validation($data, $files);
+        $courseid = (int)($this->_customdata['courseid'] ?? 0);
+        $scopeerrors = scope_fields_helper::validate_scope_data($data, (int)$USER->id, $courseid);
+
+        return array_merge($errors, $scopeerrors);
     }
 }

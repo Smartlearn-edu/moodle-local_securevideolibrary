@@ -25,14 +25,22 @@
         "canupload": true,
         "uploadformhtml": "",
         "importformhtml": "",
+        "tab": "my",
         "tab_my": true,
         "tab_course": false,
+        "tab_category": false,
         "tab_all": false,
         "hascourse": true,
         "myurl": "https://example.com/local/securevideolibrary/manage.php?tab=my",
         "courseurl": "https://example.com/local/securevideolibrary/manage.php?tab=course",
+        "categoryurl": "https://example.com/local/securevideolibrary/manage.php?tab=category",
         "allurl": "https://example.com/local/securevideolibrary/manage.php?tab=all",
         "search": "",
+        "showfilters": false,
+        "scopefilteroptions": [],
+        "catfilteroptions": [],
+        "hasactivefilters": false,
+        "clearfiltersurl": "https://example.com/local/securevideolibrary/manage.php?tab=my",
         "hasvideos": true,
         "hasprocessing": false,
         "pageurl": "https://example.com/local/securevideolibrary/manage.php",
@@ -53,12 +61,17 @@
                 "errormessage": "",
                 "thumbnailurl": "https://example.com/thumb.jpg",
                 "playlisturl": "https://example.com/playlist.m3u8",
+                "scopetype": "category",
+                "scopelabel": "Category: Pharmacy Board / Neurology",
+                "scopebadgeclass": "bg-info text-dark",
+                "scopeicon": "fa-folder-open",
                 "canmanage": true,
                 "candelete": true,
                 "chaptercount": 2,
                 "subtitlecount": 1,
                 "haschapters": true,
                 "hassubtitles": true,
+                "editurl": "https://example.com/edit?id=1",
                 "deleteurl": "https://example.com/delete"
             }
         ]
@@ -90,6 +103,11 @@
                     {{#str}}coursevideos, local_securevideolibrary{{/str}}
                 </a>
             </li>
+            <li class="nav-item">
+                <a class="nav-link {{#tab_category}}active{{/tab_category}}" href="{{categoryurl}}">
+                    {{#str}}categoryvideos, local_securevideolibrary{{/str}}
+                </a>
+            </li>
             {{/hascourse}}
             <li class="nav-item">
                 <a class="nav-link {{#tab_all}}active{{/tab_all}}" href="{{allurl}}">
@@ -99,17 +117,35 @@
         </ul>
 
         {{! Search and Upload Button }}
-        <div class="d-flex align-items-center gap-2">
-            <form method="get" action="{{pageurl}}" class="d-flex align-items-center">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <form method="get" action="{{pageurl}}" class="d-flex flex-wrap align-items-center gap-2">
                 {{#courseid}}
                 <input type="hidden" name="courseid" value="{{courseid}}">
                 {{/courseid}}
+                <input type="hidden" name="tab" value="{{tab}}">
+                {{#showfilters}}
+                <select name="scopefilter" class="form-select form-select-sm w-auto" aria-label="{{#str}}filterbyscope, local_securevideolibrary{{/str}}">
+                    {{#scopefilteroptions}}
+                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                    {{/scopefilteroptions}}
+                </select>
+                <select name="catfilter" class="form-select form-select-sm w-auto" aria-label="{{#str}}filterbycategory, local_securevideolibrary{{/str}}" style="max-width: 240px;">
+                    {{#catfilteroptions}}
+                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                    {{/catfilteroptions}}
+                </select>
+                {{/showfilters}}
                 <div class="input-group">
                     <input type="text" name="search" class="form-control" placeholder="{{#str}}searchvideos, local_securevideolibrary{{/str}}" value="{{search}}">
-                    <button class="btn btn-outline-secondary" type="submit" aria-label="{{#str}}search, core{{/str}}">
+                    <button class="btn btn-outline-secondary" type="submit" aria-label="{{#str}}filter, local_securevideolibrary{{/str}}">
                         <i class="fa fa-search" aria-hidden="true"></i>
                     </button>
                 </div>
+                {{#hasactivefilters}}
+                <a href="{{clearfiltersurl}}" class="btn btn-sm btn-outline-secondary">
+                    {{#str}}clearfilters, local_securevideolibrary{{/str}}
+                </a>
+                {{/hasactivefilters}}
             </form>
 
             {{#canupload}}
@@ -187,6 +223,12 @@
                         <span class="badge bg-{{statusclass}} text-white ms-2">{{statuslabel}}</span>
                     </div>
 
+                    <div class="mb-2">
+                        <span class="badge {{scopebadgeclass}} text-truncate d-inline-block" style="max-width: 100%;" title="{{scopelabel}}">
+                            <i class="fa {{scopeicon}} me-1" aria-hidden="true"></i>{{scopelabel}}
+                        </span>
+                    </div>
+
                     {{#description}}
                     <p class="card-text text-muted small text-truncate-2 mb-3" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
                         {{description}}
@@ -232,6 +274,9 @@
                         </button>
                         {{/isready}}
                         {{#canmanage}}
+                        <a href="{{editurl}}" class="btn btn-sm btn-outline-secondary">
+                            <i class="fa fa-pencil" aria-hidden="true"></i> {{#str}}edit, local_securevideolibrary{{/str}}
+                        </a>
                         <button type="button" class="btn btn-sm btn-outline-secondary action-manage-metadata"
                                 data-mediaid="{{id}}"
                                 data-title="{{title}}"

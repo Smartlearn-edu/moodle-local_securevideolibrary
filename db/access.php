@@ -55,6 +55,15 @@ $capabilities = [
         ],
     ],
 
+    'local/securevideolibrary:managecategory' => [
+        'riskbitmask'  => RISK_DATALOSS,
+        'captype'      => 'write',
+        'contextlevel' => CONTEXT_COURSECAT,
+        'archetypes'   => [
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
     'local/securevideolibrary:managesitewide' => [
         'riskbitmask'  => RISK_DATALOSS | RISK_CONFIG,
         'captype'      => 'write',

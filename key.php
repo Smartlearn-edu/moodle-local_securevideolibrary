@@ -29,10 +29,11 @@ require_once(__DIR__ . '/lib.php');
 
 \local_securevideolibrary\token_manager::handle_cors_and_preflight();
 
-$mediaid = required_param('mediaid', PARAM_INT);
-$token   = required_param('token', PARAM_ALPHANUM);
-$cmid    = optional_param('cmid', 0, PARAM_INT);
-$mstoken = optional_param('mstoken', '', PARAM_ALPHANUM);
+$mediaid  = required_param('mediaid', PARAM_INT);
+$token    = required_param('token', PARAM_ALPHANUM);
+$cmid     = optional_param('cmid', 0, PARAM_INT);
+$courseid = optional_param('courseid', 0, PARAM_INT);
+$mstoken  = optional_param('mstoken', '', PARAM_ALPHANUM);
 
 $userid = 0;
 if (!empty($mstoken)) {
@@ -63,7 +64,7 @@ if (!$media || $media->status !== LOCAL_SECUREVIDEOLIBRARY_STATUS_READY) {
 }
 
 // Enforce access permission regardless of cookie or mobile stream token mode.
-if (!local_securevideolibrary_can_access_media($media, $userid, $cmid)) {
+if (!local_securevideolibrary_can_access_media($media, $userid, $cmid, $courseid)) {
     header('HTTP/1.1 403 Forbidden');
     die('Forbidden: You do not have permission to access the decryption key for this video.');
 }

@@ -32,31 +32,7 @@ class metadata_manager {
      * @return bool
      */
     public static function can_manage_media(\stdClass $media, ?int $userid = null): bool {
-        global $USER;
-
-        if ($userid === null) {
-            $userid = (int)$USER->id;
-        }
-        if (empty($userid)) {
-            return false;
-        }
-
-        if (has_capability('local/securevideolibrary:managesitewide', \context_system::instance(), $userid)) {
-            return true;
-        }
-
-        if ((int)$media->uploaderid === $userid) {
-            return true;
-        }
-
-        if (!empty($media->courseid)) {
-            $coursecontext = \context_course::instance((int)$media->courseid, IGNORE_MISSING);
-            if ($coursecontext && has_capability('local/securevideolibrary:managecourse', $coursecontext, $userid)) {
-                return true;
-            }
-        }
-
-        return false;
+        return scope_manager::can_manage_media($media, $userid);
     }
 
     /**
@@ -66,13 +42,7 @@ class metadata_manager {
      * @return \context
      */
     public static function get_media_context(\stdClass $media): \context {
-        if (!empty($media->courseid) && (int)$media->courseid > 1) {
-            $coursecontext = \context_course::instance((int)$media->courseid, IGNORE_MISSING);
-            if ($coursecontext) {
-                return $coursecontext;
-            }
-        }
-        return \context_system::instance();
+        return scope_manager::get_media_context($media);
     }
 
     /**

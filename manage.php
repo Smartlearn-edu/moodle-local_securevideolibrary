@@ -25,11 +25,21 @@
 require_once(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/lib.php');
 
-$courseid = optional_param('courseid', 0, PARAM_INT);
-$action   = optional_param('action', '', PARAM_ALPHA);
-$deleteid = optional_param('delete', 0, PARAM_INT);
-$tab      = optional_param('tab', 'my', PARAM_ALPHA);
-$search   = optional_param('search', '', PARAM_TEXT);
+$courseid    = optional_param('courseid', 0, PARAM_INT);
+$action      = optional_param('action', '', PARAM_ALPHA);
+$deleteid    = optional_param('delete', 0, PARAM_INT);
+$tabparam    = optional_param('tab', '', PARAM_ALPHA);
+$search      = optional_param('search', '', PARAM_TEXT);
+$scopefilter = optional_param('scopefilter', '', PARAM_ALPHA);
+$catfilter   = optional_param('catfilter', 0, PARAM_INT);
+
+if ($tabparam !== '') {
+    $tab = $tabparam;
+} else if ($scopefilter !== '' || $catfilter > 0) {
+    $tab = 'all';
+} else {
+    $tab = 'my';
+}
 
 if ($courseid > 1) {
     $course = get_course($courseid);
@@ -54,14 +64,7 @@ $PAGE->set_heading(get_string('pluginname', 'local_securevideolibrary'));
 if ($deleteid > 0 && confirm_sesskey()) {
     $media = $DB->get_record('local_securevideolibrary_media', ['id' => $deleteid], '*', MUST_EXIST);
 
-    $mediacoursecontext = !empty($media->courseid)
-        ? context_course::instance($media->courseid, IGNORE_MISSING)
-        : null;
-    $canmanage = has_capability('local/securevideolibrary:managesitewide', context_system::instance()) ||
-                 ((int)$media->uploaderid === (int)$USER->id) ||
-                 ($mediacoursecontext && has_capability('local/securevideolibrary:managecourse', $mediacoursecontext));
-
-    if (!$canmanage) {
+    if (!\local_securevideolibrary\scope_manager::can_manage_media($media, (int)$USER->id)) {
         throw new moodle_exception('cannotaccessvideo', 'local_securevideolibrary');
     }
 
@@ -107,20 +110,33 @@ if ($canupload) {
 
             $file->copy_content_to($temppath);
 
+            $rawcourse = $data->targetcourseid ?? 0;
+            if (is_array($rawcourse)) {
+                $rawcourse = reset($rawcourse);
+            }
+            $resolved = \local_securevideolibrary\scope_manager::validate_and_resolve_scope(
+                (string)$data->visibility,
+                (int)$rawcourse,
+                (int)($data->targetcategoryid ?? 0),
+                (int)$USER->id,
+                $courseid
+            );
+
             $media = new stdClass();
-            $media->title          = $data->title;
-            $media->description    = $data->description;
-            $media->duration       = 0;
-            $media->filesize       = 0;
-            $media->uploaderid     = (int)$USER->id;
-            $media->courseid       = $courseid;
-            $media->contextid      = $context->id;
-            $media->visibility         = $data->visibility;
+            $media->title              = $data->title;
+            $media->description        = $data->description;
+            $media->duration           = 0;
+            $media->filesize           = 0;
+            $media->uploaderid         = (int)$USER->id;
+            $media->courseid           = $resolved['courseid'];
+            $media->categoryid         = $resolved['categoryid'];
+            $media->contextid          = $resolved['contextid'];
+            $media->visibility         = $resolved['visibility'];
             $media->bitrateprofile     = $data->bitrateprofile;
             $media->compressionprofile = $data->compressionprofile ?? 'balanced';
-            $media->status         = LOCAL_SECUREVIDEOLIBRARY_STATUS_QUEUED;
-            $media->timecreated    = time();
-            $media->timemodified   = time();
+            $media->status             = LOCAL_SECUREVIDEOLIBRARY_STATUS_QUEUED;
+            $media->timecreated        = time();
+            $media->timemodified       = time();
 
             $mediaid = $DB->insert_record('local_securevideolibrary_media', $media);
 
@@ -149,12 +165,25 @@ if ($canupload) {
             $file->copy_content_to($temppath);
 
             try {
+                $rawcourse = $importdata->targetcourseid ?? 0;
+                if (is_array($rawcourse)) {
+                    $rawcourse = reset($rawcourse);
+                }
+                $resolved = \local_securevideolibrary\scope_manager::validate_and_resolve_scope(
+                    (string)$importdata->visibility,
+                    (int)$rawcourse,
+                    (int)($importdata->targetcategoryid ?? 0),
+                    (int)$USER->id,
+                    $courseid
+                );
+
                 $mediaid = \local_securevideolibrary\package_importer::import_package($temppath, [
                     'title'       => $importdata->title,
                     'description' => $importdata->description,
-                    'visibility'  => $importdata->visibility,
-                    'courseid'    => $courseid,
-                    'contextid'   => $context->id,
+                    'visibility'  => $resolved['visibility'],
+                    'courseid'    => $resolved['courseid'],
+                    'categoryid'  => $resolved['categoryid'],
+                    'contextid'   => $resolved['contextid'],
                     'uploaderid'  => $USER->id,
                 ]);
 
@@ -169,35 +198,19 @@ if ($canupload) {
 }
 
 // Fetch Videos.
-$conditions = [];
-$params = [];
-
 $canmanagesitewide = has_capability('local/securevideolibrary:managesitewide', context_system::instance());
 
-if ($tab === 'my') {
-    $conditions[] = 'm.uploaderid = :uploaderid';
-    $params['uploaderid'] = $USER->id;
-} else if ($tab === 'course' && $courseid > 1) {
-    $conditions[] = 'm.courseid = :courseid';
-    $params['courseid'] = $courseid;
-    if (!$canmanagesitewide) {
-        $conditions[] = '(m.visibility <> :vis_priv OR m.uploaderid = :uid)';
-        $params['vis_priv'] = LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_PRIVATE;
-        $params['uid'] = $USER->id;
-    }
-} else {
-    // All accessible.
-    if (!$canmanagesitewide) {
-        $conditions[] = '(m.uploaderid = :uid OR m.visibility = :vis_site ' .
-            ($courseid > 1 ? 'OR (m.visibility = :vis_crs AND m.courseid = :crsid)' : '') . ')';
-        $params['uid'] = $USER->id;
-        $params['vis_site'] = LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_SITEWIDE;
-        if ($courseid > 1) {
-            $params['vis_crs'] = LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_COURSE;
-            $params['crsid'] = $courseid;
-        }
-    }
-}
+$effectivescopefilter = $canmanagesitewide ? $scopefilter : '';
+$effectivecatfilter = $canmanagesitewide ? $catfilter : 0;
+
+[$conditions, $params] = \local_securevideolibrary\scope_manager::build_accessible_sql(
+    (int)$USER->id,
+    $courseid,
+    $tab,
+    'm',
+    $effectivescopefilter,
+    $effectivecatfilter
+);
 
 if (!empty($search)) {
     $escaped = $DB->sql_like_escape($search);
@@ -218,25 +231,11 @@ $sql = "SELECT m.* {$userfields->selects}
 
 $records = $DB->get_records_sql($sql, $params);
 
-// Preload course contexts in bulk to avoid N+1 queries in the loop below.
-$courseids = [];
-foreach ($records as $rec) {
-    if (!empty($rec->courseid)) {
-        $courseids[(int)$rec->courseid] = (int)$rec->courseid;
-    }
-}
-if (!empty($courseids)) {
-    [$cinsql, $cinparams] = $DB->get_in_or_equal($courseids, SQL_PARAMS_NAMED);
-    $cinparams['ctxlevel'] = CONTEXT_COURSE;
-    $ctxfields = context_helper::get_preload_record_columns_sql('ctx');
-    $ctxrows = $DB->get_records_sql(
-        "SELECT {$ctxfields} FROM {context} ctx WHERE ctx.contextlevel = :ctxlevel AND ctx.instanceid {$cinsql}",
-        $cinparams
-    );
-    foreach ($ctxrows as $ctxrow) {
-        context_helper::preload_from_record($ctxrow);
-    }
-}
+// Preload course and category contexts in bulk to avoid N+1 queries in the loop below.
+\local_securevideolibrary\scope_manager::preload_media_contexts($records);
+
+// Bulk-resolve human-readable scope badge metadata.
+$scopelabels = \local_securevideolibrary\scope_manager::bulk_build_scope_labels($records);
 
 // Bulk-fetch master chapter and subtitle counts to avoid N+1 queries.
 $metadatacounts = \local_securevideolibrary\metadata_manager::get_counts_for_media(array_keys($records));
@@ -252,12 +251,8 @@ foreach ($records as $rec) {
         $hasprocessing = true;
     }
 
-    $reccoursecontext = !empty($rec->courseid)
-        ? context_course::instance($rec->courseid, IGNORE_MISSING)
-        : null;
-    $candelete = $canmanagesitewide ||
-                 ((int)$rec->uploaderid === (int)$USER->id) ||
-                 ($reccoursecontext && has_capability('local/securevideolibrary:managecourse', $reccoursecontext));
+    $canmanage = \local_securevideolibrary\scope_manager::can_manage_media($rec, (int)$USER->id);
+    $candelete = $canmanage;
 
     $mins = floor($rec->duration / 60);
     $secs = $rec->duration % 60;
@@ -279,19 +274,47 @@ foreach ($records as $rec) {
     $thumbnailurl = null;
     $playlisturl = null;
     if ($rec->status === LOCAL_SECUREVIDEOLIBRARY_STATUS_READY) {
-        $thumbnailurl = (new moodle_url('/local/securevideolibrary/serve.php', [
+        $thumbparams = [
             'mediaid' => $rec->id,
             'file'    => 'thumbnail.jpg',
-        ]))->out(false);
-
-        $playlisturl = (new moodle_url('/local/securevideolibrary/serve.php', [
+        ];
+        $playparams = [
             'mediaid' => $rec->id,
             'file'    => 'playlist.m3u8',
-        ]))->out(false);
+        ];
+        if ($courseid > 1) {
+            $thumbparams['courseid'] = $courseid;
+            $playparams['courseid'] = $courseid;
+        }
+        $thumbnailurl = (new moodle_url('/local/securevideolibrary/serve.php', $thumbparams))->out(false);
+        $playlisturl = (new moodle_url('/local/securevideolibrary/serve.php', $playparams))->out(false);
     }
 
     $chaptercount = $metadatacounts['chapters'][(int)$rec->id] ?? 0;
     $subtitlecount = $metadatacounts['subtitles'][(int)$rec->id] ?? 0;
+    $scopeinfo = $scopelabels[(int)$rec->id] ?? [
+        'scopetype'       => $rec->visibility,
+        'scopelabel'      => get_string('scope_private_badge', 'local_securevideolibrary'),
+        'scopebadgeclass' => 'bg-secondary text-white',
+        'scopeicon'       => 'fa-lock',
+    ];
+
+    $editparams = [
+        'id'  => $rec->id,
+        'tab' => $tab,
+    ];
+    if ($courseid > 1) {
+        $editparams['courseid'] = $courseid;
+    }
+    if ($search !== '') {
+        $editparams['search'] = $search;
+    }
+    if ($effectivescopefilter !== '') {
+        $editparams['scopefilter'] = $effectivescopefilter;
+    }
+    if ($effectivecatfilter > 0) {
+        $editparams['catfilter'] = $effectivecatfilter;
+    }
 
     $videos[] = [
         'id'                => $rec->id,
@@ -312,34 +335,83 @@ foreach ($records as $rec) {
         'errormessage'      => $rec->errormessage,
         'thumbnailurl'      => $thumbnailurl,
         'playlisturl'       => $playlisturl,
-        'canmanage'         => $candelete,
+        'scopetype'         => $scopeinfo['scopetype'],
+        'scopelabel'        => $scopeinfo['scopelabel'],
+        'scopebadgeclass'   => $scopeinfo['scopebadgeclass'],
+        'scopeicon'         => $scopeinfo['scopeicon'],
+        'canmanage'         => $canmanage,
         'candelete'         => $candelete,
         'chaptercount'      => $chaptercount,
         'subtitlecount'     => $subtitlecount,
         'haschapters'       => ($chaptercount > 0),
         'hassubtitles'      => ($subtitlecount > 0),
+        'editurl'           => (new moodle_url('/local/securevideolibrary/edit.php', $editparams))->out(false),
         'deleteurl'         => (new moodle_url($pageurl, ['delete' => $rec->id, 'sesskey' => sesskey()]))->out(false),
     ];
 }
 
+// Build Admin/Manager filter dropdown options.
+$scopefilteroptions = [];
+$catfilteroptions = [];
+if ($canmanagesitewide) {
+    $scopes = [
+        ''         => get_string('allscopes', 'local_securevideolibrary'),
+        'sitewide' => get_string('visibility_sitewide', 'local_securevideolibrary'),
+        'category' => get_string('visibility_category', 'local_securevideolibrary'),
+        'course'   => get_string('visibility_course', 'local_securevideolibrary'),
+        'private'  => get_string('visibility_private', 'local_securevideolibrary'),
+    ];
+    foreach ($scopes as $val => $label) {
+        $scopefilteroptions[] = [
+            'value'    => $val,
+            'label'    => $label,
+            'selected' => ($effectivescopefilter === $val),
+        ];
+    }
+
+    $allcats = \core_course_category::make_categories_list();
+    $catfilteroptions[] = [
+        'value'    => 0,
+        'label'    => get_string('allcategories', 'local_securevideolibrary'),
+        'selected' => ($effectivecatfilter === 0),
+    ];
+    foreach ($allcats as $cid => $cname) {
+        $catfilteroptions[] = [
+            'value'    => (int)$cid,
+            'label'    => $cname,
+            'selected' => ($effectivecatfilter === (int)$cid),
+        ];
+    }
+}
+
+$hasactivefilters = ($search !== '' || $effectivescopefilter !== '' || $effectivecatfilter > 0);
+
 $templatedata = [
-    'courseid'         => $courseid,
-    'canupload'        => $canupload,
-    'uploadformhtml'   => $uploadform ? $uploadform->render() : '',
-    'importformhtml'   => $importform ? $importform->render() : '',
-    'tab_my'           => ($tab === 'my'),
-    'tab_course'       => ($tab === 'course'),
-    'tab_all'          => ($tab === 'all'),
-    'hascourse'        => ($courseid > 1),
-    'myurl'            => (new moodle_url($pageurl, ['tab' => 'my']))->out(false),
-    'courseurl'        => (new moodle_url($pageurl, ['tab' => 'course']))->out(false),
-    'allurl'           => (new moodle_url($pageurl, ['tab' => 'all']))->out(false),
-    'search'           => $search,
-    'hasvideos'        => !empty($videos),
-    'videos'           => $videos,
-    'hasprocessing'    => $hasprocessing,
-    'pageurl'          => $pageurl->out(false),
-    'sesskey'          => sesskey(),
+    'courseid'           => $courseid,
+    'canupload'          => $canupload,
+    'uploadformhtml'     => $uploadform ? $uploadform->render() : '',
+    'importformhtml'     => $importform ? $importform->render() : '',
+    'tab'                => $tab,
+    'tab_my'             => ($tab === 'my'),
+    'tab_course'         => ($tab === 'course'),
+    'tab_category'       => ($tab === 'category'),
+    'tab_all'            => ($tab === 'all'),
+    'hascourse'          => ($courseid > 1),
+    'myurl'              => (new moodle_url($pageurl, ['tab' => 'my']))->out(false),
+    'courseurl'          => (new moodle_url($pageurl, ['tab' => 'course']))->out(false),
+    'categoryurl'        => (new moodle_url($pageurl, ['tab' => 'category']))->out(false),
+    'allurl'             => (new moodle_url($pageurl, ['tab' => 'all']))->out(false),
+    'search'             => $search,
+    'showfilters'        => $canmanagesitewide,
+    'scopefilteroptions' => $scopefilteroptions,
+    'catfilteroptions'   => $catfilteroptions,
+    'hasactivefilters'   => $hasactivefilters,
+    'clearfiltersurl'    => (new moodle_url($pageurl, ['tab' => $tab]))->out(false),
+    'hasvideos'          => !empty($videos),
+    'videos'             => $videos,
+    'hasprocessing'      => $hasprocessing,
+    'pageurl'            => $pageurl->out(false),
+    'sesskey'            => sesskey(),
 ];
 
 echo $OUTPUT->header();

@@ -42,6 +42,9 @@ define('LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_PRIVATE', \local_securevideolibrary\
 /** Visibility: Teachers in the course */
 define('LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_COURSE', \local_securevideolibrary\media::VISIBILITY_COURSE);
 
+/** Visibility: Teachers in the category and all nested subcategories */
+define('LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_CATEGORY', \local_securevideolibrary\media::VISIBILITY_CATEGORY);
+
 /** Visibility: All teachers across site */
 define('LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_SITEWIDE', \local_securevideolibrary\media::VISIBILITY_SITEWIDE);
 
@@ -77,93 +80,14 @@ function local_securevideolibrary_extend_navigation_course(
  * @param stdClass $media Database row from local_securevideolibrary_media.
  * @param int|null $userid User ID to check (null for current logged-in user).
  * @param int $cmid Optional course module ID for direct context check.
+ * @param int $courseid Optional course ID context for teacher preview/picking.
  * @return bool True if permitted, false otherwise.
  */
-function local_securevideolibrary_can_access_media(stdClass $media, ?int $userid = null, int $cmid = 0): bool {
-    global $USER, $DB;
-
-    if ($userid === null) {
-        $userid = (int)$USER->id;
-    }
-
-    if (empty($userid)) {
-        return false;
-    }
-
-    $syscontext = context_system::instance();
-
-    // Site managers and admins with site-wide management capability can view all media.
-    if (has_capability('local/securevideolibrary:managesitewide', $syscontext, $userid)) {
-        return true;
-    }
-
-    // The uploader can always view their own uploaded media.
-    if ((int)$media->uploaderid === $userid) {
-        return true;
-    }
-
-    // Check visibility scopes for teachers.
-    if ($media->visibility === LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_SITEWIDE) {
-        if (has_capability('local/securevideolibrary:view', $syscontext, $userid)) {
-            return true;
-        }
-    }
-
-    if ($media->visibility === LOCAL_SECUREVIDEOLIBRARY_VISIBILITY_COURSE && !empty($media->courseid)) {
-        $coursecontext = context_course::instance($media->courseid, IGNORE_MISSING);
-        if ($coursecontext && has_capability('local/securevideolibrary:view', $coursecontext, $userid)) {
-            return true;
-        }
-    }
-
-    // Direct check if cmid is provided.
-    if ($cmid > 0) {
-        $cm = get_coursemodule_from_id('smartvideo', $cmid, 0, false, IGNORE_MISSING);
-        if ($cm && empty($cm->deletioninprogress)) {
-            $modcontext = context_module::instance($cm->id, IGNORE_MISSING);
-            $linkedmediaid = (int)$DB->get_field('smartvideo', 'mediaid', ['id' => $cm->instance]);
-            if (
-                $modcontext &&
-                $linkedmediaid === (int)$media->id &&
-                has_capability('mod/smartvideo:view', $modcontext, $userid)
-            ) {
-                if ((int)$USER->id === $userid) {
-                    $modinfo = get_fast_modinfo($cm->course, $userid);
-                    $cminfo = $modinfo->get_cm($cm->id);
-                    if ($cminfo->uservisible || has_capability('moodle/course:viewhiddenactivities', $modcontext, $userid)) {
-                        return true;
-                    }
-                } else {
-                    return true;
-                }
-            }
-        }
-    }
-
-    // Check if the user is a student/learner accessing through an active mod_smartvideo course module.
-    if ($DB->get_manager()->table_exists('smartvideo')) {
-        $ctxfields = context_helper::get_preload_record_columns_sql('ctx');
-        $sql = "SELECT cm.id, {$ctxfields}
-                  FROM {course_modules} cm
-                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                  JOIN {smartvideo} p ON p.id = cm.instance
-                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :ctxlevel
-                 WHERE p.mediaid = :mediaid
-                   AND cm.deletioninprogress = 0";
-
-        $instances = $DB->get_records_sql($sql, [
-            'modname'  => 'smartvideo',
-            'ctxlevel' => CONTEXT_MODULE,
-            'mediaid'  => $media->id,
-        ]);
-        foreach ($instances as $inst) {
-            context_helper::preload_from_record($inst);
-            $modcontext = context_module::instance($inst->id, IGNORE_MISSING);
-            if ($modcontext && has_capability('mod/smartvideo:view', $modcontext, $userid)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
+function local_securevideolibrary_can_access_media(
+    stdClass $media,
+    ?int $userid = null,
+    int $cmid = 0,
+    int $courseid = 0
+): bool {
+    return \local_securevideolibrary\scope_manager::can_access_media($media, $userid, $cmid, $courseid);
 }

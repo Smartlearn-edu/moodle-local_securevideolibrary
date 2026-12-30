@@ -41,7 +41,7 @@ class get_videos extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'Course ID context', VALUE_DEFAULT, 0),
-            'scope'    => new external_value(PARAM_ALPHA, 'Scope filter: my, course, all', VALUE_DEFAULT, 'all'),
+            'scope'    => new external_value(PARAM_ALPHA, 'Scope filter: my, course, category, all', VALUE_DEFAULT, 'all'),
             'search'   => new external_value(PARAM_TEXT, 'Search query', VALUE_DEFAULT, ''),
             'page'     => new external_value(PARAM_INT, 'Page index (0-based)', VALUE_DEFAULT, 0),
             'perpage'  => new external_value(PARAM_INT, 'Number of videos per page', VALUE_DEFAULT, 24),
@@ -84,35 +84,12 @@ class get_videos extends external_api {
         self::validate_context($context);
         require_capability('local/securevideolibrary:view', $context);
 
-        $conditions = [];
-        $sqlparams = [];
-
-        $canmanagesitewide = has_capability('local/securevideolibrary:managesitewide', context_system::instance());
-
-        if ($scope === 'my') {
-            $conditions[] = 'm.uploaderid = :uid';
-            $sqlparams['uid'] = $USER->id;
-        } else if ($scope === 'course' && $courseid > 1) {
-            $conditions[] = 'm.courseid = :cid';
-            $sqlparams['cid'] = $courseid;
-            if (!$canmanagesitewide) {
-                $conditions[] = '(m.visibility <> :vis_priv OR m.uploaderid = :uid)';
-                $sqlparams['vis_priv'] = 'private';
-                $sqlparams['uid'] = $USER->id;
-            }
-        } else {
-            // Accessible videos.
-            if (!$canmanagesitewide) {
-                $conditions[] = '(m.uploaderid = :uid OR m.visibility = :vis_site ' .
-                    ($courseid > 1 ? 'OR (m.visibility = :vis_crs AND m.courseid = :cid)' : '') . ')';
-                $sqlparams['uid'] = $USER->id;
-                $sqlparams['vis_site'] = 'sitewide';
-                if ($courseid > 1) {
-                    $sqlparams['vis_crs'] = 'course';
-                    $sqlparams['cid'] = $courseid;
-                }
-            }
-        }
+        [$conditions, $sqlparams] = \local_securevideolibrary\scope_manager::build_accessible_sql(
+            (int)$USER->id,
+            $courseid,
+            $scope,
+            'm'
+        );
 
         if (!empty($search)) {
             $escaped = $DB->sql_like_escape($search);
@@ -136,6 +113,8 @@ class get_videos extends external_api {
 
         $records = $DB->get_records_sql($sql, $sqlparams, $page * $perpage, $perpage);
 
+        $scopelabels = \local_securevideolibrary\scope_manager::bulk_build_scope_labels($records);
+
         $videos = [];
         foreach ($records as $rec) {
             $mins = floor($rec->duration / 60);
@@ -145,16 +124,25 @@ class get_videos extends external_api {
             $thumbnailurl = '';
             $playlisturl = '';
             if ($rec->status === 'ready') {
-                $thumbnailurl = (new moodle_url('/local/securevideolibrary/serve.php', [
+                $thumbparams = [
                     'mediaid' => $rec->id,
                     'file'    => 'thumbnail.jpg',
-                ]))->out(false);
-
-                $playlisturl = (new moodle_url('/local/securevideolibrary/serve.php', [
+                ];
+                $playparams = [
                     'mediaid' => $rec->id,
                     'file'    => 'playlist.m3u8',
-                ]))->out(false);
+                ];
+                if ($courseid > 1) {
+                    $thumbparams['courseid'] = $courseid;
+                    $playparams['courseid'] = $courseid;
+                }
+                $thumbnailurl = (new moodle_url('/local/securevideolibrary/serve.php', $thumbparams))->out(false);
+                $playlisturl = (new moodle_url('/local/securevideolibrary/serve.php', $playparams))->out(false);
             }
+
+            $scopeinfo = $scopelabels[(int)$rec->id] ?? [
+                'scopelabel' => '',
+            ];
 
             $videos[] = [
                 'id'                => (int)$rec->id,
@@ -165,6 +153,8 @@ class get_videos extends external_api {
                 'filesize'          => (int)$rec->filesize,
                 'filesizeformatted' => $rec->filesize > 0 ? display_size($rec->filesize) : '-',
                 'status'            => $rec->status,
+                'visibility'        => $rec->visibility,
+                'scopelabel'        => $scopeinfo['scopelabel'],
                 'thumbnailurl'      => $thumbnailurl,
                 'playlisturl'       => $playlisturl,
                 'uploaderfullname'  => fullname($rec),
@@ -196,6 +186,8 @@ class get_videos extends external_api {
                     'filesize'          => new external_value(PARAM_INT, 'Size in bytes'),
                     'filesizeformatted' => new external_value(PARAM_TEXT, 'Formatted filesize'),
                     'status'            => new external_value(PARAM_ALPHA, 'Status (queued, processing, ready, failed)'),
+                    'visibility'        => new external_value(PARAM_ALPHA, 'Visibility scope (private, course, category, sitewide)'),
+                    'scopelabel'        => new external_value(PARAM_TEXT, 'Human-readable scope badge label'),
                     'thumbnailurl'      => new external_value(PARAM_URL, 'URL to thumbnail poster image'),
                     'playlisturl'       => new external_value(PARAM_URL, 'URL to HLS master playlist'),
                     'uploaderfullname'  => new external_value(PARAM_TEXT, 'Full name of uploader'),

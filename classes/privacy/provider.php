@@ -46,6 +46,7 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
                 'description'  => 'privacy:metadata:local_securevideolibrary_media:description',
                 'uploaderid'   => 'privacy:metadata:local_securevideolibrary_media:uploaderid',
                 'courseid'     => 'privacy:metadata:local_securevideolibrary_media:courseid',
+                'categoryid'   => 'privacy:metadata:local_securevideolibrary_media:categoryid',
                 'timecreated'  => 'privacy:metadata:local_securevideolibrary_media:timecreated',
                 'timemodified' => 'privacy:metadata:local_securevideolibrary_media:timemodified',
             ],

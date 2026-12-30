@@ -93,5 +93,30 @@ function xmldb_local_securevideolibrary_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026122901, 'local', 'securevideolibrary');
     }
 
+    if ($oldversion < 2026123001) {
+        $table = new xmldb_table('local_securevideolibrary_media');
+        $field = new xmldb_field(
+            'categoryid',
+            XMLDB_TYPE_INTEGER,
+            '10',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'courseid'
+        );
+
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $index = new xmldb_index('categoryid_idx', XMLDB_INDEX_NOTUNIQUE, ['categoryid']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+
+        upgrade_plugin_savepoint(true, 2026123001, 'local', 'securevideolibrary');
+    }
+
     return true;
 }

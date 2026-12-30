@@ -42,6 +42,9 @@ class media {
     /** Visibility: Teachers in the course */
     public const VISIBILITY_COURSE = 'course';
 
+    /** Visibility: Teachers in the category and all nested subcategories */
+    public const VISIBILITY_CATEGORY = 'category';
+
     /** Visibility: All teachers across site */
     public const VISIBILITY_SITEWIDE = 'sitewide';
 }

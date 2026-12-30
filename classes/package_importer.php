@@ -141,6 +141,7 @@ class package_importer {
         $description = $overrides['description'] ?? ($manifest->description ?? null);
         $uploaderid = !empty($overrides['uploaderid']) ? (int)$overrides['uploaderid'] : (int)$USER->id;
         $courseid = !empty($overrides['courseid']) ? (int)$overrides['courseid'] : 0;
+        $categoryid = !empty($overrides['categoryid']) ? (int)$overrides['categoryid'] : 0;
         $contextid = !empty($overrides['contextid']) ? (int)$overrides['contextid'] : \context_system::instance()->id;
         $visibility = !empty($overrides['visibility']) ? $overrides['visibility'] : media::VISIBILITY_PRIVATE;
 
@@ -163,6 +164,7 @@ class package_importer {
         $media->filesize           = 0;
         $media->uploaderid         = $uploaderid;
         $media->courseid           = $courseid;
+        $media->categoryid         = $categoryid;
         $media->contextid          = $contextid;
         $media->visibility         = $visibility;
         $media->bitrateprofile     = $bitrateprofile;

@@ -32,6 +32,7 @@ require_once(__DIR__ . '/lib.php');
 $filename = required_param('file', PARAM_FILE);
 $mediaid  = optional_param('mediaid', 0, PARAM_INT);
 $cmid     = optional_param('cmid', 0, PARAM_INT);
+$courseid = optional_param('courseid', 0, PARAM_INT);
 $mstoken  = optional_param('mstoken', '', PARAM_ALPHANUM);
 
 // 1. Direct serve of local bundled HLS.js for offline and mobile caching (zero external CDNs).
@@ -77,7 +78,7 @@ if (!$media || $media->status !== LOCAL_SECUREVIDEOLIBRARY_STATUS_READY) {
 // Enforce capability and access rules (for m3u8 or cookie session; verified mstoken already binds mediaid+cmid).
 $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
 if (empty($mstoken) || $ext === 'm3u8') {
-    if (!local_securevideolibrary_can_access_media($media, $userid, $cmid)) {
+    if (!local_securevideolibrary_can_access_media($media, $userid, $cmid, $courseid)) {
         header('HTTP/1.1 403 Forbidden');
         die('Forbidden: You do not have permission to access this media.');
     }
@@ -107,6 +108,9 @@ if ($ext === 'm3u8') {
     if ($cmid > 0) {
         $keyparams['cmid'] = $cmid;
     }
+    if ($courseid > 1) {
+        $keyparams['courseid'] = $courseid;
+    }
     if (!empty($mstoken)) {
         $keyparams['mstoken'] = $mstoken;
     }
@@ -121,13 +125,16 @@ if ($ext === 'm3u8') {
     // Rewrite lines pointing to .ts segments or variant .m3u8 playlists.
     $rewritten = preg_replace_callback(
         '/^(?!#)([a-zA-Z0-9_\-]+\.(?:ts|m3u8))$/m',
-        function ($matches) use ($mediaid, $cmid, $mstoken) {
+        function ($matches) use ($mediaid, $cmid, $courseid, $mstoken) {
             $params = [
                 'mediaid' => $mediaid,
                 'file'    => $matches[1],
             ];
             if ($cmid > 0) {
                 $params['cmid'] = $cmid;
+            }
+            if ($courseid > 1) {
+                $params['courseid'] = $courseid;
             }
             if (!empty($mstoken)) {
                 $params['mstoken'] = $mstoken;
