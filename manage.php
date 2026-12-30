@@ -66,6 +66,7 @@ if ($deleteid > 0 && confirm_sesskey()) {
     }
 
     \local_securevideolibrary\storage::delete_media_files((int)$media->id);
+    \local_securevideolibrary\metadata_manager::delete_for_media([(int)$media->id]);
     $DB->delete_records('local_securevideolibrary_media', ['id' => $media->id]);
 
     redirect($pageurl, get_string('deletesuccess', 'local_securevideolibrary'), null, \core\output\notification::NOTIFY_SUCCESS);
@@ -237,6 +238,9 @@ if (!empty($courseids)) {
     }
 }
 
+// Bulk-fetch master chapter and subtitle counts to avoid N+1 queries.
+$metadatacounts = \local_securevideolibrary\metadata_manager::get_counts_for_media(array_keys($records));
+
 $hasprocessing = false;
 $videos = [];
 
@@ -286,6 +290,9 @@ foreach ($records as $rec) {
         ]))->out(false);
     }
 
+    $chaptercount = $metadatacounts['chapters'][(int)$rec->id] ?? 0;
+    $subtitlecount = $metadatacounts['subtitles'][(int)$rec->id] ?? 0;
+
     $videos[] = [
         'id'                => $rec->id,
         'title'             => $rec->title,
@@ -305,7 +312,12 @@ foreach ($records as $rec) {
         'errormessage'      => $rec->errormessage,
         'thumbnailurl'      => $thumbnailurl,
         'playlisturl'       => $playlisturl,
+        'canmanage'         => $candelete,
         'candelete'         => $candelete,
+        'chaptercount'      => $chaptercount,
+        'subtitlecount'     => $subtitlecount,
+        'haschapters'       => ($chaptercount > 0),
+        'hassubtitles'      => ($subtitlecount > 0),
         'deleteurl'         => (new moodle_url($pageurl, ['delete' => $rec->id, 'sesskey' => sesskey()]))->out(false),
     ];
 }

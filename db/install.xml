@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/securevideolibrary/db" VERSION="20261028" COMMENT="XMLDB file for local_securevideolibrary"
+<XMLDB PATH="local/securevideolibrary/db" VERSION="20261229" COMMENT="XMLDB file for local_securevideolibrary"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -32,6 +32,41 @@
         <INDEX NAME="courseid_idx" UNIQUE="false" FIELDS="courseid"/>
         <INDEX NAME="status_idx" UNIQUE="false" FIELDS="status"/>
         <INDEX NAME="visibility_idx" UNIQUE="false" FIELDS="visibility"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_securevideolibrary_chapters" COMMENT="Master video chapter markers inherited by linked smartvideo activities">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="mediaid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="FK referencing local_securevideolibrary_media.id"/>
+        <FIELD NAME="timecode" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Start time in seconds"/>
+        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Chapter title"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="mediaid_fk" TYPE="foreign" FIELDS="mediaid" REFTABLE="local_securevideolibrary_media" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="mediaid_timecode_idx" UNIQUE="false" FIELDS="mediaid, timecode"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_securevideolibrary_subtitles" COMMENT="Master WebVTT subtitle tracks inherited by linked smartvideo activities">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="mediaid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="FK referencing local_securevideolibrary_media.id"/>
+        <FIELD NAME="lang" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="en" SEQUENCE="false" COMMENT="Language code, e.g. en, ar"/>
+        <FIELD NAME="label" TYPE="char" LENGTH="100" NOTNULL="true" DEFAULT="English" SEQUENCE="false" COMMENT="Display label for subtitle menu"/>
+        <FIELD NAME="content" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="Raw WebVTT file content"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="mediaid_fk" TYPE="foreign" FIELDS="mediaid" REFTABLE="local_securevideolibrary_media" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="mediaid_lang_idx" UNIQUE="true" FIELDS="mediaid, lang"/>
       </INDEXES>
     </TABLE>
   </TABLES>

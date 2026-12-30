@@ -54,5 +54,44 @@ function xmldb_local_securevideolibrary_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026102806, 'local', 'securevideolibrary');
     }
 
+    if ($oldversion < 2026122901) {
+        // Master chapters table.
+        $table = new xmldb_table('local_securevideolibrary_chapters');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('mediaid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecode', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('title', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('mediaid_fk', XMLDB_KEY_FOREIGN, ['mediaid'], 'local_securevideolibrary_media', ['id']);
+        $table->add_index('mediaid_timecode_idx', XMLDB_INDEX_NOTUNIQUE, ['mediaid', 'timecode']);
+
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Master subtitles table.
+        $subtable = new xmldb_table('local_securevideolibrary_subtitles');
+        $subtable->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $subtable->add_field('mediaid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $subtable->add_field('lang', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'en');
+        $subtable->add_field('label', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, 'English');
+        $subtable->add_field('content', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+        $subtable->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $subtable->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+        $subtable->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $subtable->add_key('mediaid_fk', XMLDB_KEY_FOREIGN, ['mediaid'], 'local_securevideolibrary_media', ['id']);
+        $subtable->add_index('mediaid_lang_idx', XMLDB_INDEX_UNIQUE, ['mediaid', 'lang']);
+
+        if (!$dbman->table_exists($subtable)) {
+            $dbman->create_table($subtable);
+        }
+
+        upgrade_plugin_savepoint(true, 2026122901, 'local', 'securevideolibrary');
+    }
+
     return true;
 }

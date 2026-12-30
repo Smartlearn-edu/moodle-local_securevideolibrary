@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 (2026-12-29)
+- Added library-level master chapters (`local_securevideolibrary_chapters`) and WebVTT subtitle tracks (`local_securevideolibrary_subtitles`) with upgrade step `2026122901`.
+- Added `metadata_manager` helper with bulk count aggregation (zero N+1), cascade deletion, and capability helpers.
+- Added external web services: `get_metadata`, `save_chapter`, `delete_chapter`, `save_subtitle`, and `delete_subtitle`.
+- Added master Chapters & Subtitles management modal (with `.vtt` file upload) and live count badges in `manage.php`.
+- Wired automatic cleanup of master chapters and subtitles into media deletion and Privacy API delete handlers.
+- Promoted plugin metadata to `MATURITY_STABLE`.
+
 ## v1.1.0 (2026-12-07)
 - Hardened CORS allowlist in `token_manager::handle_cors_and_preflight()` (removed arbitrary origin reflection with credentials).
 - Fixed IDOR in `local_securevideolibrary_can_access_media()` and enforced capability checks in `key.php` for mobile stream tokens.

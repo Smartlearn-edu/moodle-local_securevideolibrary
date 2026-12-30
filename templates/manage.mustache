@@ -41,6 +41,7 @@
                 "id": 1,
                 "title": "Sample Lecture",
                 "description": "Introduction",
+                "duration": 330,
                 "durationformatted": "05:30",
                 "filesizeformatted": "12 MB",
                 "uploaderfullname": "Jane Doe",
@@ -52,7 +53,12 @@
                 "errormessage": "",
                 "thumbnailurl": "https://example.com/thumb.jpg",
                 "playlisturl": "https://example.com/playlist.m3u8",
+                "canmanage": true,
                 "candelete": true,
+                "chaptercount": 2,
+                "subtitlecount": 1,
+                "haschapters": true,
+                "hassubtitles": true,
                 "deleteurl": "https://example.com/delete"
             }
         ]
@@ -195,6 +201,15 @@
                     {{/errormessage}}
                     {{/isfailed}}
 
+                    <div class="d-flex flex-wrap gap-1 mb-2" data-metadata-badges="{{id}}">
+                        <span class="badge bg-light text-dark border {{^haschapters}}d-none{{/haschapters}}" data-chapter-badge>
+                            <i class="fa fa-list-ul me-1" aria-hidden="true"></i><span data-chapter-count>{{chaptercount}}</span> {{#str}}chapters, local_securevideolibrary{{/str}}
+                        </span>
+                        <span class="badge bg-light text-dark border {{^hassubtitles}}d-none{{/hassubtitles}}" data-subtitle-badge>
+                            <i class="fa fa-cc me-1" aria-hidden="true"></i><span data-subtitle-count>{{subtitlecount}}</span> {{#str}}subtitles, local_securevideolibrary{{/str}}
+                        </span>
+                    </div>
+
                     <div class="mt-auto pt-2 border-top text-muted small d-flex justify-content-between">
                         <span><i class="fa fa-user me-1" aria-hidden="true"></i>{{uploaderfullname}}</span>
                         <span><i class="fa fa-hdd-o me-1" aria-hidden="true"></i>{{filesizeformatted}}</span>
@@ -202,8 +217,8 @@
                 </div>
 
                 {{! Card Footer Actions }}
-                <div class="card-footer bg-transparent border-0 pt-0 pb-3 d-flex justify-content-between align-items-center">
-                    <div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                    <div class="d-flex flex-wrap gap-1">
                         {{#isready}}
                         <button type="button" class="btn btn-sm btn-outline-primary action-preview-video"
                                 data-bs-toggle="modal"
@@ -216,6 +231,14 @@
                             <i class="fa fa-play" aria-hidden="true"></i> {{#str}}preview, local_securevideolibrary{{/str}}
                         </button>
                         {{/isready}}
+                        {{#canmanage}}
+                        <button type="button" class="btn btn-sm btn-outline-secondary action-manage-metadata"
+                                data-mediaid="{{id}}"
+                                data-title="{{title}}"
+                                data-duration="{{duration}}">
+                            <i class="fa fa-list-ul" aria-hidden="true"></i> {{#str}}mastermetadata, local_securevideolibrary{{/str}}
+                        </button>
+                        {{/canmanage}}
                     </div>
 
                     <div>
@@ -253,6 +276,106 @@
             <div class="modal-body p-0" style="background-color: #000;">
                 <div class="ratio ratio-16x9" style="background-color: #000;">
                     <video id="previewPlayerElement" controls controlsList="nodownload" class="w-100 h-100" style="background-color: #000;"></video>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{! Master Chapters & Subtitles Modal }}
+<div class="modal fade" id="videoMetadataModal" tabindex="-1" aria-labelledby="videoMetadataModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="videoMetadataModalLabel">{{#str}}mastermetadata, local_securevideolibrary{{/str}}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" data-dismiss="modal" aria-label="{{#str}}closebuttontitle, core{{/str}}"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-tabs mb-3" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="metaChaptersTab" type="button" role="tab"
+                                data-meta-tab="chapters" aria-controls="metaChaptersPane" aria-selected="true">
+                            <i class="fa fa-list-ul me-1" aria-hidden="true"></i>{{#str}}chapters, local_securevideolibrary{{/str}}
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="metaSubtitlesTab" type="button" role="tab"
+                                data-meta-tab="subtitles" aria-controls="metaSubtitlesPane" aria-selected="false">
+                            <i class="fa fa-cc me-1" aria-hidden="true"></i>{{#str}}subtitles, local_securevideolibrary{{/str}}
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    {{! Chapters Pane }}
+                    <div class="tab-pane fade show active" id="metaChaptersPane" role="tabpanel" aria-labelledby="metaChaptersTab">
+                        <div class="alert alert-info small py-2 mb-3">
+                            <i class="fa fa-info-circle me-1" aria-hidden="true"></i>{{#str}}masterchapters_hint, local_securevideolibrary{{/str}}
+                        </div>
+
+                        <form id="metaChapterForm" class="card card-body bg-light border-0 mb-3">
+                            <input type="hidden" id="metaChapterId" value="0">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-sm-3">
+                                    <label for="metaChapterTime" class="form-label small fw-semibold mb-1">{{#str}}timecode, local_securevideolibrary{{/str}}</label>
+                                    <input type="text" class="form-control form-control-sm font-monospace" id="metaChapterTime" placeholder="01:30" required>
+                                </div>
+                                <div class="col-sm-6">
+                                    <label for="metaChapterTitle" class="form-label small fw-semibold mb-1">{{#str}}chaptertitle, local_securevideolibrary{{/str}}</label>
+                                    <input type="text" class="form-control form-control-sm" id="metaChapterTitle" maxlength="255" required>
+                                </div>
+                                <div class="col-sm-3 d-flex gap-1">
+                                    <button type="submit" class="btn btn-sm btn-primary flex-grow-1" id="metaChapterSaveBtn">
+                                        {{#str}}savechapter, local_securevideolibrary{{/str}}
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="metaChapterCancelBtn">
+                                        {{#str}}cancel, core{{/str}}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <div id="metaChaptersList"></div>
+                    </div>
+
+                    {{! Subtitles Pane }}
+                    <div class="tab-pane fade" id="metaSubtitlesPane" role="tabpanel" aria-labelledby="metaSubtitlesTab">
+                        <div class="alert alert-info small py-2 mb-3">
+                            <i class="fa fa-info-circle me-1" aria-hidden="true"></i>{{#str}}mastersubtitles_hint, local_securevideolibrary{{/str}}
+                        </div>
+
+                        <form id="metaSubtitleForm" class="card card-body bg-light border-0 mb-3">
+                            <input type="hidden" id="metaSubtitleId" value="0">
+                            <div class="row g-2 mb-2">
+                                <div class="col-sm-3">
+                                    <label for="metaSubtitleLang" class="form-label small fw-semibold mb-1">{{#str}}subtitlelang, local_securevideolibrary{{/str}}</label>
+                                    <input type="text" class="form-control form-control-sm font-monospace" id="metaSubtitleLang" maxlength="10" placeholder="en" required>
+                                </div>
+                                <div class="col-sm-4">
+                                    <label for="metaSubtitleLabel" class="form-label small fw-semibold mb-1">{{#str}}subtitlelabel, local_securevideolibrary{{/str}}</label>
+                                    <input type="text" class="form-control form-control-sm" id="metaSubtitleLabel" maxlength="100" placeholder="English" required>
+                                </div>
+                                <div class="col-sm-5">
+                                    <label for="metaSubtitleFile" class="form-label small fw-semibold mb-1">{{#str}}subtitlefile, local_securevideolibrary{{/str}}</label>
+                                    <input type="file" class="form-control form-control-sm" id="metaSubtitleFile" accept=".vtt,text/vtt">
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label for="metaSubtitleContent" class="form-label small fw-semibold mb-1">{{#str}}subtitlecontent, local_securevideolibrary{{/str}}</label>
+                                <textarea class="form-control form-control-sm font-monospace" id="metaSubtitleContent" rows="5" placeholder="WEBVTT&#10;&#10;00:00:00.000 --> 00:00:04.000&#10;Hello world" required></textarea>
+                            </div>
+                            <div class="d-flex gap-2 justify-content-end">
+                                <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="metaSubtitleCancelBtn">
+                                    {{#str}}cancel, core{{/str}}
+                                </button>
+                                <button type="submit" class="btn btn-sm btn-primary" id="metaSubtitleSaveBtn">
+                                    {{#str}}savesubtitle, local_securevideolibrary{{/str}}
+                                </button>
+                            </div>
+                        </form>
+
+                        <div id="metaSubtitlesList"></div>
+                    </div>
                 </div>
             </div>
         </div>

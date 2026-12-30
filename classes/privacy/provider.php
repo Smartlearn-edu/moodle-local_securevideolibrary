@@ -166,6 +166,7 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
             \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
         }
         if (!empty($mediaids)) {
+            \local_securevideolibrary\metadata_manager::delete_for_media(array_map('intval', $mediaids));
             $DB->delete_records('local_securevideolibrary_media', ['contextid' => $context->id]);
         }
     }
@@ -198,6 +199,7 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
             \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
         }
         if (!empty($mediaids)) {
+            \local_securevideolibrary\metadata_manager::delete_for_media(array_map('intval', $mediaids));
             $DB->delete_records_select(
                 'local_securevideolibrary_media',
                 "uploaderid = :userid AND contextid $insql",
@@ -235,6 +237,7 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
             \local_securevideolibrary\storage::delete_media_files((int)$mediaid);
         }
         if (!empty($mediaids)) {
+            \local_securevideolibrary\metadata_manager::delete_for_media(array_map('intval', $mediaids));
             $DB->delete_records_select(
                 'local_securevideolibrary_media',
                 "contextid = :contextid AND uploaderid $insql",
